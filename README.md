@@ -74,7 +74,7 @@ Milestones **M0–M4 are done**.
   a serializing mutex, because that API is a process-global singleton built for
   one-shot scripts.
 
-**Not done:** M7 container and deploy, M8 polish.
+**Not done:** M8 polish.
 
 **M6 (OneDrive) was dropped** on 2026-09-09 — statements arrive by dropping them
 on the page, which is the flow everything was already built around. That leaves
@@ -144,8 +144,15 @@ equals `ACTUAL_SYNC_ID`. It picks the account with the most usable anchors rathe
 than the first one, and **skips loudly** if it finds none — a contract test that
 passes vacuously is worse than no contract test.
 
-### Next: M7
+### Deploying
 
-Container and deploy — Dockerfile, `pnpm deploy` prune, GH Actions to GHCR,
-`docs/deploy.md` and `deploy/example/`. M5 landed first on purpose: nothing
-should be exposed before there is a login in front of it.
+`docs/deploy.md` is the contract. In short: GitHub Actions runs the verbs and
+publishes to GHCR only if they pass, and `deploy/` holds the manifests to copy
+into the home-ops GitOps repository — Flux, the bjw-s `app-template` chart, an
+`ExternalSecret` from 1Password, and a Gateway API route rather than an Ingress.
+
+### Next: M8
+
+Polish and operability — reduced-motion pass, mobile sheets, skeletons, error
+toasts, a backup job, blob retention, correlation-id logging, and a smaller
+runtime image.
