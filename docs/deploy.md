@@ -27,6 +27,60 @@ Tags produced on a push to `main`:
 `linux/amd64` only, because the cluster is four amd64 Talos nodes. A second
 architecture would double every build for nothing.
 
+### The package is private, and the cluster has no way to pull it yet
+
+This repository is private, so GHCR publishes a **private** package. Every other
+image in home-ops comes from a public registry — there is no `imagePullSecrets`
+anywhere in that repository — so this is the first image the cluster cannot pull
+by default. Pick one before the first deploy, or the pod sits in
+`ImagePullBackOff`:
+
+**Either make the package public.** Package visibility is set separately from
+repository visibility, so the code stays private while the image is pullable:
+GitHub → Packages → `bank-report` → Package settings → Change visibility. The
+image holds compiled application code and no data or secrets — `check-no-pii`
+gates every tracked file that goes into it — but it is still your code, so this
+is a decision rather than a default.
+
+**Or add a pull secret**, which introduces a pattern home-ops does not have yet.
+A GitHub PAT with `read:packages`, stored in 1Password and rendered as a
+`dockerconfigjson`:
+
+```yaml
+# deploy/app/externalsecret.yaml, as a second ExternalSecret
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: bank-report-ghcr
+spec:
+  refreshInterval: 12h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: onepassword
+  target:
+    name: bank-report-ghcr
+    template:
+      type: kubernetes.io/dockerconfigjson
+      data:
+        .dockerconfigjson: |
+          {"auths":{"ghcr.io":{"auth":"{{ printf "%s:%s" .username .token | b64enc }}"}}}
+  dataFrom:
+    - extract:
+        key: bank-report-ghcr
+```
+
+then reference it in the HelmRelease:
+
+```yaml
+defaultPodOptions:
+  imagePullSecrets:
+    - name: bank-report-ghcr
+```
+
+Making the package public is the smaller change and keeps this app looking like
+every other one in the cluster. A pull secret is the right answer if the code
+should stay unpullable.
+
 > **Pin an immutable tag in the HelmRelease.** `deploy/app/helmrelease.yaml`
 > ships with `tag: main` so a first deploy works out of the box, but a cluster
 > tracking a moving tag will silently pick up whatever landed last, at whatever

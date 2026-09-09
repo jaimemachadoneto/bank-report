@@ -1125,8 +1125,11 @@ None of these block starting; each is needed by the milestone shown.
 11. ~~**Cluster specifics**~~ (M7) **Answered by reading home-ops.** Four amd64 Talos nodes, so the
     image is `linux/amd64` only. Rook-Ceph provides the RWO volume, claimed through the shared
     `volsync` component exactly as `actual` does. Routing is Gateway API via `envoy-internal`, not
-    an ingress controller. GHCR needs no pull secret for a public package; make the package public
-    on first publish, or add one.
+    an ingress controller. **GHCR needs a decision**: the repository is private, so the package
+    publishes private, and home-ops has no `imagePullSecrets` anywhere — every
+    other image it runs is public. Either make the package public (visibility is
+    independent of the repository's) or introduce a pull secret. See
+    `docs/deploy.md`.
 12. **A generic-layout file can never be pushed, and there is no way out of that yet** (M2 gap
     found during M4). `GENERIC_PROFILE_USED` sets `blocksPush`, and the escape hatch is meant to be
     "confirm the columns once". But `layout_overrides` has no write endpoint, and the raw bytes are
