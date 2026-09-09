@@ -4,18 +4,29 @@ import { resolve } from 'node:path';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
 import { resolveAccountRequestSchema, setIncludeRequestSchema } from '@bank-report/shared';
-import Fastify, { type FastifyInstance } from 'fastify';
+import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import type { ActualPort } from './actual/port.js';
 import type { Config } from './config.js';
 import type { Repository } from './db/repository.js';
 import type { Pipeline } from './services/pipeline.js';
+import { PushRefusedError, type PushService } from './services/push.js';
 
 export interface AppDeps {
   readonly config: Config;
   readonly repo: Repository;
   readonly actual: ActualPort;
   readonly pipeline: Pipeline;
+  readonly push: PushService;
 }
+
+/** A refusal is a fact about the file, not a server fault, so it gets a status. */
+const REFUSAL_STATUS: Record<PushRefusedError['code'], number> = {
+  not_found: 404,
+  run_not_found: 404,
+  no_account: 409,
+  blocked_by_diagnostic: 409,
+  push_in_progress: 409,
+};
 
 /** No listen call, so app.inject() drives the real app in tests. */
 export function buildApp(deps: AppDeps): FastifyInstance {
@@ -97,6 +108,25 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     return { file: deps.repo.getFile(id), transactions: deps.repo.getTransactions(id) };
   });
 
+  // Actual's fuzzy window is +/-7 days and ours is +/-3, so Actual may merge a
+  // row we called new. The preview is Actual's own answer, taken immediately
+  // before the send, which is the only way the button can tell the truth.
+  app.get('/api/files/:id/push/preview', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    return refusable(reply, () => deps.push.preview(id));
+  });
+
+  app.post('/api/files/:id/push', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    return refusable(reply, () => deps.push.push(id));
+  });
+
+  // Idempotent and read-only against Actual, so it is safe to offer as a button.
+  app.post('/api/files/:id/reconcile', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    return refusable(reply, () => deps.push.reconcileFile(id));
+  });
+
   app.post('/api/transactions/:id/include', async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     const parsed = setIncludeRequestSchema.safeParse(req.body);
@@ -140,4 +170,17 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }
 
   return app;
+}
+
+async function refusable<T>(reply: FastifyReply, run: () => Promise<T>): Promise<T | FastifyReply> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof PushRefusedError) {
+      return reply
+        .code(REFUSAL_STATUS[error.code])
+        .send({ error: error.message, code: error.code });
+    }
+    throw error;
+  }
 }

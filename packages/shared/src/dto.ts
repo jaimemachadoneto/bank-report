@@ -171,3 +171,28 @@ export const setIncludeRequestSchema = z.object({
   include: z.boolean(),
   reason: z.string().nullable().optional(),
 });
+
+export const pushResultSchema = z.object({
+  fileId: z.number().int(),
+  runId: z.number().int(),
+  status: z.enum(FILE_STATUSES),
+  requested: z.number().int(),
+  /** Rows Actual created. */
+  added: z.number().int(),
+  /** Rows Actual merged into a transaction that already existed. */
+  merged: z.number().int(),
+  failed: z.number().int(),
+  errors: z.array(z.string()),
+});
+export type PushResult = z.infer<typeof pushResultSchema>;
+
+export const reconcileResultSchema = z.object({
+  fileId: z.number().int(),
+  runId: z.number().int().nullable(),
+  status: z.enum(FILE_STATUSES),
+  /** Rows Actual confirms it holds, whatever our ledger believed. */
+  confirmed: z.number().int(),
+  /** Rows the run put on the wire that Actual does not hold, reset to pending. */
+  reopened: z.number().int(),
+});
+export type ReconcileResult = z.infer<typeof reconcileResultSchema>;

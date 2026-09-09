@@ -10,6 +10,7 @@ import { Repository } from '../src/db/repository.js';
 import { DEFAULT_DETECTION_CONFIG } from '../src/domain/account-detection.js';
 import { DEFAULT_MATCHER_CONFIG } from '../src/domain/matcher.js';
 import { Pipeline } from '../src/services/pipeline.js';
+import { PushService } from '../src/services/push.js';
 
 const TEST_IBAN = 'ES9121000418450200051332';
 
@@ -49,7 +50,8 @@ function harness(seed?: (a: FakeActual) => void): Harness {
     detection: DEFAULT_DETECTION_CONFIG,
   });
   const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'fatal' } as NodeJS.ProcessEnv);
-  return { app: buildApp({ config, repo, actual, pipeline }), actual, repo };
+  const push = new PushService(repo, actual);
+  return { app: buildApp({ config, repo, actual, pipeline, push }), actual, repo };
 }
 
 async function upload(app: FastifyInstance, bytes: Buffer, filename = 'statement.xls') {

@@ -121,6 +121,36 @@ export const es: Messages = {
       `Vas a asignar un extracto de tarjeta a ${accountName}, que no parece una cuenta de tarjeta. Si esa cuenta ya recibe los recibos de la tarjeta, los importes se contarían dos veces.`,
   },
 
+  push: {
+    title: 'Enviar a Actual',
+    preparing: 'Consultando a Actual qué hará',
+    willAdd: 'se añadirán como movimientos nuevos',
+    willMerge: 'se fusionarán con movimientos que Actual ya tiene',
+    mergeHint:
+      'Actual busca siete días a cada lado, más que esta aplicación, así que reconoce algunas filas como suyas. Fusionar actualiza el movimiento existente en lugar de crear uno segundo.',
+    nothing: 'No queda nada por enviar.',
+    confirm: (n: number) => `Enviar ${n}`,
+    sending: 'Enviando',
+    cancel: 'Cancelar',
+    done: (added: number, merged: number) =>
+      `Enviado: ${added} añadidos y ${merged} fusionados con movimientos existentes.`,
+    partial: (failed: number) =>
+      `${failed} ${failed === 1 ? 'movimiento no llegó' : 'movimientos no llegaron'}. No se ha duplicado nada: comprueba contra Actual y vuelve a enviar.`,
+    verify: 'Comprobar contra Actual',
+    verifying: 'Comprobando',
+    verified: (confirmed: number, reopened: number) =>
+      reopened === 0
+        ? `Actual tiene los ${confirmed}. No queda nada por enviar.`
+        : `Actual tiene ${confirmed}; faltan ${reopened} por enviar.`,
+    refused: {
+      no_account: 'Asigna una cuenta antes de enviar.',
+      blocked_by_diagnostic: 'Un aviso de arriba bloquea el envío.',
+      push_in_progress: 'Ya hay un envío en curso para este archivo.',
+      not_found: 'Este archivo ya no existe.',
+      run_not_found: 'No hay ningún envío que comprobar.',
+    },
+  },
+
   diagnostics: {
     PHANTOM_ROWS_TRIMMED: (declared: number, actual: number) =>
       `La hoja declaraba ${declared} filas pero solo ${actual} tienen datos. Se han ignorado ${declared - actual} filas fantasma.`,

@@ -50,7 +50,7 @@ Local state lives in `.data/` (gitignored). Delete it to start clean.
 
 ## Where the work stands
 
-Milestones **M0–M3 are done**: the entire credential-free part of the app.
+Milestones **M0–M4 are done**.
 
 - Three bank-specific parsers plus a generic header scanner, so a new bank
   usually needs no code — the user confirms its columns once and the mapping is
@@ -66,26 +66,60 @@ Milestones **M0–M3 are done**: the entire credential-free part of the app.
 - UI in English, Spanish and Portuguese, with per-row explanations of every
   match decision.
 
-**Not done:** M4 real Actual gateway, M5 app auth, M6 OneDrive, M7 container and
-deploy, M8 polish. The "send to Actual" button is deliberately inert — there is
-no push path yet, and a button that looks like it works but does not would be
-worse than one that is visibly disabled.
+- The push path is real: preview → confirm → send, batched, with a
+  `push_runs`/`push_batches` audit ledger holding the exact payload of every
+  batch, a lease so two requests cannot push one file at once, and a boot repair
+  that reconciles a file left mid-push by a killed process.
+- `actual/gateway.ts` implements the same port against `@actual-app/api` behind
+  a serializing mutex, because that API is a process-global singleton built for
+  one-shot scripts.
 
-### Next: M4
+**Not done:** M5 app auth, M6 OneDrive, M7 container and deploy, M8 polish.
 
-Every blocker is answered (see open questions 2–4): plain http over cluster DNS,
-password login rather than OIDC, no competing importer, and the budget is not
-end-to-end encrypted. So the only Actual credentials are `ACTUAL_SERVER_URL`,
-`ACTUAL_PASSWORD` and `ACTUAL_SYNC_ID`.
+### Running against the real budget
 
-M4 is a thin adapter, because `actual/port.ts` is already the only interface the
-rest of the server knows: implement it for real behind a serializing mutex, add
-the push ledger and `reconcilePushRun`, and assert with a contract test that the
-fake and the real API agree.
+With no Actual credentials the app runs on the in-memory port and its demo
+budget — the whole product works except the send itself. Set all three of these
+to switch to the real thing:
 
-> **Do the first run against a throwaway budget.** `downloadBudget` pulls a full
-> local copy of whatever sync id you give it, and a test that writes to the real
-> budget is not acceptable.
+```bash
+ACTUAL_SERVER_URL=http://actual.actual.svc.cluster.local:5006
+ACTUAL_PASSWORD=…
+ACTUAL_SYNC_ID=…
+ACTUAL_DATA_DIR=./.data/actual   # a full local copy of the budget lives here
+```
 
-M5 needs no credentials at all, so it is the alternative if credentials are
-inconvenient.
+Two out of three is refused at boot as a typo rather than a configuration.
+
+> **Point it at a throwaway budget first.** `downloadBudget` pulls a full local
+> copy of whatever sync id you give it.
+
+### The contract test — run it after touching the matcher or the fake
+
+`FakeActual` reimplements Actual's reconcile algorithm from upstream source, and
+every other test trusts that reimplementation. This is the test that checks it is
+still true. **It has been run against the real server and passes** — all four
+scenarios, against an account with 69 transactions. It stays skipped by default
+because it needs credentials and a network:
+
+```bash
+ACTUAL_E2E=1 ACTUAL_SERVER_URL=… ACTUAL_PASSWORD=… ACTUAL_E2E_SYNC_ID=<throwaway> \
+  pnpm vitest run packages/server/test/actual-contract.test.ts
+```
+
+It runs the same scenarios through the fake and the real API and asserts they
+predict the same outcome per row: an unseen row is added; the same day and exact
+amount merges; five days out still merges (inside Actual's ±7, outside our ±3);
+twenty days out is added; one cent off is added; and two identical rows cannot
+both claim one existing transaction. It finishes by asserting the budget holds
+the same transaction ids it started with.
+
+Every call is `dryRun: true`, and it refuses to start if `ACTUAL_E2E_SYNC_ID`
+equals `ACTUAL_SYNC_ID`. It picks the account with the most usable anchors rather
+than the first one, and **skips loudly** if it finds none — a contract test that
+passes vacuously is worse than no contract test.
+
+### Next: M5
+
+App auth — login, sealed cookie, scrypt, rate limit, helmet/CSP, the `/api`
+guard. It needs no credentials, and it must land before M7 exposes anything.

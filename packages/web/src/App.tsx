@@ -5,6 +5,7 @@ import { DropOverlay, useDocumentDrop } from './components/DropOverlay.js';
 import { DropZone } from './components/DropZone.js';
 import { LanguagePicker } from './components/LanguagePicker.js';
 import { NeedsAccountPanel } from './components/NeedsAccountPanel.js';
+import { PushPanel } from './components/PushPanel.js';
 import { StatementRow } from './components/StatementRow.js';
 import { TransactionList } from './components/TransactionList.js';
 import {
@@ -16,11 +17,11 @@ import {
   Spinner,
   Status,
 } from './components/primitives.js';
-import { api } from './lib/api.js';
+import { ApiError, api } from './lib/api.js';
 import { diagnosticText } from './lib/diagnostics.js';
 import { formatDate } from './lib/format.js';
 import { useI18n } from './lib/i18n/index.js';
-import { needsAttention, statusView } from './lib/status.js';
+import { canPush, canVerify, needsAttention, statusView } from './lib/status.js';
 
 type View = { name: 'inbox' } | { name: 'file'; id: number };
 
@@ -147,6 +148,14 @@ export function App() {
   );
 }
 
+/** A refusal carries a code; anything else is unexpected and shown verbatim. */
+function refusalText(error: unknown, t: ReturnType<typeof useI18n>['t']): string {
+  if (error instanceof ApiError && error.code && error.code in t.push.refused) {
+    return t.push.refused[error.code as keyof typeof t.push.refused];
+  }
+  return String(error instanceof Error ? error.message : error);
+}
+
 function ListSkeleton() {
   return (
     <div className="space-y-3">
@@ -189,6 +198,18 @@ function FileDetail({
     onSuccess: invalidate,
   });
   const recheck = useMutation({ mutationFn: () => api.recheck(id), onSuccess: invalidate });
+
+  // Preview and send are two mutations on purpose: the preview is what the user
+  // agrees to, and it is taken from Actual rather than from our own matcher.
+  const preview = useMutation({ mutationFn: () => api.previewPush(id) });
+  const send = useMutation({
+    mutationFn: () => api.push(id),
+    onSuccess: () => {
+      preview.reset();
+      invalidate();
+    },
+  });
+  const verify = useMutation({ mutationFn: () => api.reconcile(id), onSuccess: invalidate });
 
   if (detail.isLoading || !detail.data) {
     return (
@@ -260,7 +281,8 @@ function FileDetail({
           <div className="mt-6 flex flex-wrap gap-2">
             <Button
               variant="primary"
-              disabled={blocking.length > 0 || file.newCount === 0}
+              disabled={!canPush(file) || file.newCount === 0 || preview.isPending}
+              onClick={() => preview.mutate()}
               title={
                 blocking.length > 0
                   ? t.file.blockedByWarning
@@ -269,15 +291,48 @@ function FileDetail({
                     : undefined
               }
             >
-              {t.file.send(file.newCount)}
+              {preview.isPending && <Spinner />}
+              {preview.isPending ? t.push.preparing : t.file.send(file.newCount)}
             </Button>
             <Button onClick={() => recheck.mutate()} disabled={recheck.isPending}>
               {recheck.isPending && <Spinner />}
               {t.file.recheck}
             </Button>
+            {canVerify(file) && (
+              <Button onClick={() => verify.mutate()} disabled={verify.isPending}>
+                {verify.isPending && <Spinner />}
+                {verify.isPending ? t.push.verifying : t.push.verify}
+              </Button>
+            )}
           </div>
         )}
       </header>
+
+      {preview.data && !send.isSuccess && (
+        <PushPanel
+          preview={preview.data}
+          busy={send.isPending}
+          onConfirm={() => send.mutate()}
+          onCancel={() => preview.reset()}
+        />
+      )}
+
+      {(preview.isError || send.isError || verify.isError) && (
+        <Notice tone="danger">{refusalText(preview.error ?? send.error ?? verify.error, t)}</Notice>
+      )}
+
+      {send.data && (
+        <Notice tone={send.data.failed > 0 ? 'warn' : 'neutral'}>
+          <p>{t.push.done(send.data.added, send.data.merged)}</p>
+          {send.data.failed > 0 && (
+            <p className="mt-1 text-fg-muted">{t.push.partial(send.data.failed)}</p>
+          )}
+        </Notice>
+      )}
+
+      {verify.data && (
+        <Notice>{t.push.verified(verify.data.confirmed, verify.data.reopened)}</Notice>
+      )}
 
       {file.status === 'needs_account' && (
         <NeedsAccountPanel

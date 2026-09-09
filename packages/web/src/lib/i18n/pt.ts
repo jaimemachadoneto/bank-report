@@ -121,6 +121,36 @@ export const pt: Messages = {
       `Vais atribuir um extrato de cartão a ${accountName}, que não parece uma conta de cartão. Se essa conta já recebe os débitos do cartão, os valores seriam contados duas vezes.`,
   },
 
+  push: {
+    title: 'Enviar para o Actual',
+    preparing: 'A perguntar ao Actual o que vai fazer',
+    willAdd: 'serão adicionados como movimentos novos',
+    willMerge: 'serão fundidos com movimentos que o Actual já tem',
+    mergeHint:
+      'O Actual procura sete dias para cada lado, mais do que esta aplicação, por isso reconhece algumas linhas como já suas. Fundir atualiza o movimento existente em vez de criar um segundo.',
+    nothing: 'Não resta nada para enviar.',
+    confirm: (n: number) => `Enviar ${n}`,
+    sending: 'A enviar',
+    cancel: 'Cancelar',
+    done: (added: number, merged: number) =>
+      `Enviado: ${added} adicionados e ${merged} fundidos com movimentos existentes.`,
+    partial: (failed: number) =>
+      `${failed} ${failed === 1 ? 'movimento não chegou' : 'movimentos não chegaram'}. Nada foi duplicado: verifique contra o Actual e envie de novo.`,
+    verify: 'Verificar contra o Actual',
+    verifying: 'A verificar',
+    verified: (confirmed: number, reopened: number) =>
+      reopened === 0
+        ? `O Actual tem os ${confirmed}. Não resta nada para enviar.`
+        : `O Actual tem ${confirmed}; faltam ${reopened} por enviar.`,
+    refused: {
+      no_account: 'Atribua uma conta antes de enviar.',
+      blocked_by_diagnostic: 'Um aviso acima está a bloquear o envio.',
+      push_in_progress: 'Já existe um envio a decorrer para este ficheiro.',
+      not_found: 'Este ficheiro já não existe.',
+      run_not_found: 'Não há nenhum envio para verificar.',
+    },
+  },
+
   diagnostics: {
     PHANTOM_ROWS_TRIMMED: (declared: number, actual: number) =>
       `A folha declarava ${declared} linhas mas apenas ${actual} têm dados. Foram ignoradas ${declared - actual} linhas fantasma.`,

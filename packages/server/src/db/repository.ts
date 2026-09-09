@@ -623,4 +623,280 @@ export class Repository {
       .get(fileId) as { discarded_json: string | null } | undefined;
     return row?.discarded_json ? (JSON.parse(row.discarded_json) as DiscardedRow[]) : [];
   }
+
+  // ---------------------------------------------------------------------------
+  // Push ledger
+  // ---------------------------------------------------------------------------
+
+  /**
+   * Rows this file still owes Actual. The NOT EXISTS leg is what stops a second
+   * file that overlaps this one from re-sending a transaction the first already
+   * pushed: identical fingerprint means identical account, date, amount, concept
+   * and occurrence, so it is the same transaction by construction.
+   */
+  selectPushCandidates(fileId: number): PushCandidate[] {
+    const rows = this.db
+      .prepare(
+        `SELECT t.id, t.post_date, t.amount_cents, t.concept_raw, t.payee_name, t.notes,
+                t.fingerprint, t.imported_id
+         FROM transactions t
+         WHERE t.file_id = ?
+           AND t.include = 1
+           AND t.push_state IN ('pending', 'failed')
+           AND t.fingerprint IS NOT NULL
+           AND t.imported_id IS NOT NULL
+           AND NOT EXISTS (
+             SELECT 1 FROM transactions p
+             WHERE p.fingerprint = t.fingerprint AND p.push_state = 'pushed'
+           )
+         ORDER BY t.post_date, t.sheet_row`,
+      )
+      .all(fileId) as {
+      id: number;
+      post_date: string;
+      amount_cents: number;
+      concept_raw: string;
+      payee_name: string;
+      notes: string | null;
+      fingerprint: string;
+      imported_id: string;
+    }[];
+
+    return rows.map((r) => ({
+      id: r.id,
+      postDate: r.post_date,
+      amountCents: r.amount_cents,
+      conceptRaw: r.concept_raw,
+      payeeName: r.payee_name,
+      notes: r.notes,
+      fingerprint: r.fingerprint,
+      importedId: r.imported_id,
+    }));
+  }
+
+  /**
+   * Fastify is concurrent even in one process, so the lease is a real guard and
+   * not a formality. The conditional UPDATE makes taking it atomic: two requests
+   * race, one sees changes === 1, the other is told a push is already running.
+   */
+  takePushLease(fileId: number, until: string): boolean {
+    const result = this.db
+      .prepare(
+        `UPDATE source_files
+         SET status = 'pushing', push_lease_until = ?
+         WHERE id = ? AND (push_lease_until IS NULL OR push_lease_until < ?)`,
+      )
+      .run(until, fileId, now());
+    return result.changes === 1;
+  }
+
+  releasePushLease(fileId: number): void {
+    this.db.prepare('UPDATE source_files SET push_lease_until = NULL WHERE id = ?').run(fileId);
+  }
+
+  /** Files whose pushing process died: the lease outlives the crash, then expires. */
+  filesWithExpiredPushLease(): number[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM source_files
+         WHERE status = 'pushing' AND push_lease_until IS NOT NULL AND push_lease_until < ?`,
+      )
+      .all(now()) as { id: number }[];
+    return rows.map((r) => r.id);
+  }
+
+  createPushRun(input: {
+    fileId: number;
+    accountId: string;
+    requested: number;
+    dryRun: boolean;
+  }): number {
+    const result = this.db
+      .prepare(
+        `INSERT INTO push_runs (file_id, account_id, status, dry_run, requested, started_at)
+         VALUES (?, ?, 'running', ?, ?, ?)`,
+      )
+      .run(input.fileId, input.accountId, input.dryRun ? 1 : 0, input.requested, now());
+    return Number(result.lastInsertRowid);
+  }
+
+  finishPushRun(
+    runId: number,
+    result: { status: string; added: number; updated: number; errors: readonly string[] },
+  ): void {
+    this.db
+      .prepare(
+        `UPDATE push_runs SET status = ?, added = ?, updated = ?, errors_json = ?, finished_at = ?
+         WHERE id = ?`,
+      )
+      .run(
+        result.status,
+        result.added,
+        result.updated,
+        result.errors.length > 0 ? JSON.stringify(result.errors) : null,
+        now(),
+        runId,
+      );
+  }
+
+  getPushRun(runId: number): PushRunRecord | null {
+    const row = this.db.prepare('SELECT * FROM push_runs WHERE id = ?').get(runId) as
+      { id: number; file_id: number; account_id: string; status: string } | undefined;
+    return row
+      ? { id: row.id, fileId: row.file_id, accountId: row.account_id, status: row.status }
+      : null;
+  }
+
+  /** requested > 0, so a no-op replay never shadows the run that sent something. */
+  latestPushRun(fileId: number): PushRunRecord | null {
+    const row = this.db
+      .prepare(
+        `SELECT * FROM push_runs
+         WHERE file_id = ? AND dry_run = 0 AND requested > 0
+         ORDER BY id DESC LIMIT 1`,
+      )
+      .get(fileId) as
+      { id: number; file_id: number; account_id: string; status: string } | undefined;
+    return row
+      ? { id: row.id, fileId: row.file_id, accountId: row.account_id, status: row.status }
+      : null;
+  }
+
+  /**
+   * The exact payload goes in before the call, not after, so a crash still
+   * leaves us the list of imported ids that may or may not have landed. That
+   * list is the whole input to reconcilePushRun.
+   */
+  createPushBatch(runId: number, batchIndex: number, request: unknown): number {
+    const result = this.db
+      .prepare(
+        `INSERT INTO push_batches (run_id, batch_index, request_json, status, created_at)
+         VALUES (?, ?, ?, 'pending', ?)`,
+      )
+      .run(runId, batchIndex, JSON.stringify(request), now());
+    return Number(result.lastInsertRowid);
+  }
+
+  savePushBatchPreview(batchId: number, preview: unknown): void {
+    this.db
+      .prepare('UPDATE push_batches SET preview_json = ? WHERE id = ?')
+      .run(JSON.stringify(preview), batchId);
+  }
+
+  finishPushBatch(batchId: number, status: 'done' | 'failed', response: unknown): void {
+    this.db
+      .prepare('UPDATE push_batches SET status = ?, response_json = ? WHERE id = ?')
+      .run(status, JSON.stringify(response), batchId);
+  }
+
+  /** Every imported id this run put on the wire, across all its batches. */
+  pushRunImportedIds(runId: number): string[] {
+    const rows = this.db
+      .prepare('SELECT request_json FROM push_batches WHERE run_id = ? ORDER BY batch_index')
+      .all(runId) as { request_json: string }[];
+
+    const ids: string[] = [];
+    for (const row of rows) {
+      const batch = JSON.parse(row.request_json) as { importedId?: unknown }[];
+      for (const entry of batch) {
+        if (typeof entry.importedId === 'string') ids.push(entry.importedId);
+      }
+    }
+    return ids;
+  }
+
+  setPushState(ids: readonly number[], state: 'pending' | 'pushing' | 'failed'): void {
+    const stmt = this.db.prepare('UPDATE transactions SET push_state = ? WHERE id = ?');
+    const run = this.db.transaction(() => {
+      for (const id of ids) stmt.run(state, id);
+    });
+    run();
+  }
+
+  /** One transaction, so a crash loses at most one batch of bookkeeping. */
+  markPushed(rows: readonly { id: number; actualTxnId: string | null }[]): void {
+    const stmt = this.db.prepare(
+      `UPDATE transactions
+       SET push_state = 'pushed', actual_txn_id = COALESCE(?, actual_txn_id), match_state = 'already_pushed'
+       WHERE id = ?`,
+    );
+    const run = this.db.transaction(() => {
+      for (const row of rows) stmt.run(row.actualTxnId, row.id);
+    });
+    run();
+  }
+
+  /**
+   * Rows a push actually put on the wire at some point. A 'pending' row was
+   * never attempted, so its absence from Actual is expected rather than a
+   * discrepancy — which is exactly the difference a verification reports on.
+   */
+  attemptedRows(fileId: number): AttemptedRow[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id, imported_id, push_state
+         FROM transactions
+         WHERE file_id = ?
+           AND imported_id IS NOT NULL
+           AND push_state IN ('pushed', 'pushing', 'failed')`,
+      )
+      .all(fileId) as { id: number; imported_id: string; push_state: string }[];
+
+    return rows.map((r) => ({ id: r.id, importedId: r.imported_id, pushState: r.push_state }));
+  }
+
+  /**
+   * 'consolidated' means nothing is outstanding. Anything else is named for what
+   * the user still has to deal with, so the inbox can surface it.
+   */
+  finalizeFileStatus(fileId: number, options: { hadFailure: boolean }): FileStatus {
+    const counts = this.db
+      .prepare(
+        `SELECT
+           SUM(CASE WHEN push_state = 'pushed' THEN 1 ELSE 0 END) AS pushed,
+           SUM(CASE WHEN push_state IN ('pending', 'pushing', 'failed') THEN 1 ELSE 0 END) AS outstanding
+         FROM transactions WHERE file_id = ? AND include = 1`,
+      )
+      .get(fileId) as { pushed: number | null; outstanding: number | null };
+
+    const outstanding = counts.outstanding ?? 0;
+    const pushed = counts.pushed ?? 0;
+
+    const status: FileStatus =
+      outstanding === 0
+        ? 'consolidated'
+        : pushed > 0
+          ? 'partially_pushed'
+          : options.hadFailure
+            ? 'push_failed'
+            : 'matched';
+
+    this.setStatus(fileId, status);
+    return status;
+  }
+}
+
+/** A row that still owes Actual a transaction. */
+export interface PushCandidate {
+  readonly id: number;
+  readonly postDate: string;
+  readonly amountCents: number;
+  readonly conceptRaw: string;
+  readonly payeeName: string;
+  readonly notes: string | null;
+  readonly fingerprint: string;
+  readonly importedId: string;
+}
+
+export interface AttemptedRow {
+  readonly id: number;
+  readonly importedId: string;
+  readonly pushState: string;
+}
+
+export interface PushRunRecord {
+  readonly id: number;
+  readonly fileId: number;
+  readonly accountId: string;
+  readonly status: string;
 }
