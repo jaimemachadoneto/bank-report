@@ -541,7 +541,8 @@ export class Repository {
            COUNT(*) AS total,
            SUM(CASE WHEN match_state IN ('matched', 'already_pushed') THEN 1 ELSE 0 END) AS matched,
            SUM(CASE WHEN match_state = 'unmatched' THEN 1 ELSE 0 END) AS unmatched,
-           SUM(CASE WHEN match_state = 'ambiguous' THEN 1 ELSE 0 END) AS ambiguous
+           SUM(CASE WHEN match_state = 'ambiguous' THEN 1 ELSE 0 END) AS ambiguous,
+           SUM(CASE WHEN include = 1 AND push_state IN ('pending', 'failed') THEN 1 ELSE 0 END) AS pending
          FROM transactions WHERE file_id = ?`,
       )
       .get(r.id) as {
@@ -549,6 +550,7 @@ export class Repository {
       matched: number | null;
       unmatched: number | null;
       ambiguous: number | null;
+      pending: number | null;
     };
 
     return {
@@ -567,6 +569,7 @@ export class Repository {
       matchedCount: counts.matched ?? 0,
       newCount: counts.unmatched ?? 0,
       ambiguousCount: counts.ambiguous ?? 0,
+      pendingCount: counts.pending ?? 0,
       balanceChainOk: r.balance_chain_ok === null ? null : r.balance_chain_ok === 1,
       accountId: r.account_id,
       accountName: r.account_id

@@ -335,7 +335,10 @@ export class Pipeline {
         })),
       })),
     );
-    this.repo.setStatus(fileId, 'matched');
+    // Not a hardcoded 'matched': re-checking a file that has already been sent
+    // must not walk its status backwards to "ready to send" when there is
+    // nothing left to send. The push ledger is what decides.
+    this.repo.finalizeFileStatus(fileId, { hadFailure: false });
   }
 }
 

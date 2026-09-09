@@ -334,18 +334,18 @@ function FileDetail({
           <div className="mt-6 flex flex-wrap gap-2">
             <Button
               variant="primary"
-              disabled={!canPush(file) || file.newCount === 0 || preview.isPending}
+              disabled={!canPush(file) || preview.isPending}
               onClick={() => preview.mutate()}
               title={
                 blocking.length > 0
                   ? t.file.blockedByWarning
-                  : file.newCount === 0
+                  : file.pendingCount === 0
                     ? t.file.nothingNew
                     : undefined
               }
             >
               {preview.isPending && <Spinner />}
-              {preview.isPending ? t.push.preparing : t.file.send(file.newCount)}
+              {preview.isPending ? t.push.preparing : t.file.send(file.pendingCount)}
             </Button>
             <Button onClick={() => recheck.mutate()} disabled={recheck.isPending}>
               {recheck.isPending && <Spinner />}
