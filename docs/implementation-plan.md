@@ -988,12 +988,15 @@ None of these block starting; each is needed by the milestone shown.
 2. **Is the Actual budget end-to-end encrypted?** (M4) If so a third secret is needed:
    `downloadBudget(syncId, {password})` takes the _file_ encryption password, distinct from the
    server password. Also confirm the budget currency is EUR and there is one budget file.
-3. ~~**Does actual-server use OIDC login rather than a password?**~~ (M4) **Answered:**
-   actual-server sits behind a reverse proxy that terminates HTTPS, and login is by password, not
-   OIDC. So `init({ serverURL, password })` is the right call and `ACTUAL_SERVER_URL` is an
-   `https://` URL rather than plain in-cluster http. Two consequences: the proxy must not buffer or
-   time out the initial `downloadBudget`, which takes 30-60 s cold, and if the proxy adds its own
-   auth layer the API client needs to pass it too.
+3. ~~**Does actual-server use OIDC login rather than a password?**~~ (M4) **Answered: password,
+   not OIDC.** So `init({ serverURL, password })` is the right call.
+
+   The HTTPS-terminating reverse proxy in front of actual-server is the *external* path, for
+   browsers. This app runs in the same cluster and reaches actual-server directly over cluster DNS,
+   so `ACTUAL_SERVER_URL` stays plain http as originally planned
+   (`http://actual.actual.svc.cluster.local:5006`) and the proxy is not in that path at all — no
+   proxy buffering, timeout or extra-auth concerns apply to the API client. Locally, the same
+   plain-http assumption holds through `kubectl port-forward`.
 4. ~~**Is any target account also fed by GoCardless/SimpleFIN?**~~ (M4) **Answered: no.** Every
    transaction is entered by hand or by this app, so no other importer writes an `imported_id`.
    The `strictIdChecking` hazard therefore cannot fire in practice: no existing row will carry a
