@@ -74,7 +74,12 @@ Milestones **M0–M4 are done**.
   a serializing mutex, because that API is a process-global singleton built for
   one-shot scripts.
 
-**Not done:** M5 app auth, M6 OneDrive, M7 container and deploy, M8 polish.
+**Not done:** M5 app auth, M7 container and deploy, M8 polish.
+
+**M6 (OneDrive) was dropped** on 2026-09-09 — statements arrive by dropping them
+on the page, which is the flow everything was already built around. That leaves
+Actual as the only third party the app talks to, and `ACTUAL_PASSWORD` as the
+only third-party credential it holds. The plan records what that buys.
 
 ### Running against the real budget
 
