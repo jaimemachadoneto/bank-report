@@ -31,6 +31,11 @@ database test. If that happens, reinstall from inside the shell.
 | `build` | build all packages                           |
 | `run`   | API and web dev servers together             |
 
+**On a fresh clone, run `build` first.** `packages/shared` is consumed through
+its built `dist`, so `lint`, `check` and `run` all fail with "Cannot find module
+'@bank-report/shared'" until it exists. An established working tree has that
+output lying around, which hides the requirement until CI meets it.
+
 ### The sample data is deliberately not in this repo
 
 The three real bank exports live in `~/bank-report-samples/`, outside the
