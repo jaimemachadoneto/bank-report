@@ -32,10 +32,15 @@ jobs:
       - run: corepack enable
       - run: pnpm install --frozen-lockfile
 
-      # The same verbs the devenv shell exposes, minus the nix.
+      # Build first, and not as a matter of taste. packages/web and
+      # packages/server both resolve @bank-report/shared through its dist, so
+      # typechecking or running anything before that package is built fails with
+      # "Cannot find module '@bank-report/shared'". A developer's tree has stale
+      # dist lying around and hides this; a fresh clone does not, which is why
+      # the first CI run caught what every local run had missed.
+      - run: pnpm build
       - run: pnpm lint
       - run: pnpm test
-      - run: pnpm build
 
   image:
     name: Build and push
