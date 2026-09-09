@@ -74,7 +74,32 @@ Milestones **M0–M4 are done**.
   a serializing mutex, because that API is a process-global singleton built for
   one-shot scripts.
 
-**Not done:** M5 app auth, M6 OneDrive, M7 container and deploy, M8 polish.
+**Not done:** M7 container and deploy, M8 polish.
+
+**M6 (OneDrive) was dropped** on 2026-09-09 — statements arrive by dropping them
+on the page, which is the flow everything was already built around. That leaves
+Actual as the only third party the app talks to, and `ACTUAL_PASSWORD` as the
+only third-party credential it holds. The plan records what that buys.
+
+### Setting a password
+
+The app runs **open** when no password is configured — which is what makes local
+development and the test suite work with no setup. It **refuses to start in
+production** without one, because an app that is exposed but not protected cannot
+degrade into a safe state, only a wide-open one.
+
+```bash
+pnpm hash-password        # prompts without echoing, prints both values
+```
+
+Put `APP_PASSWORD_HASH` and `SESSION_SECRET` in the environment (the Secret, in
+k8s — never the ConfigMap, never git). Set `COOKIE_SECURE=true` behind TLS; over
+plain http a secure cookie is never sent back and login appears to succeed and
+then fail. Rotating `SESSION_SECRET` logs everyone out, which is how you revoke a
+session.
+
+The password is verified with `node:crypto` scrypt at N=2¹⁶ — about 100ms and
+64MB per attempt — and login is rate limited to 5 attempts per 5 minutes per IP.
 
 ### Running against the real budget
 
@@ -119,7 +144,8 @@ equals `ACTUAL_SYNC_ID`. It picks the account with the most usable anchors rathe
 than the first one, and **skips loudly** if it finds none — a contract test that
 passes vacuously is worse than no contract test.
 
-### Next: M5
+### Next: M7
 
-App auth — login, sealed cookie, scrypt, rate limit, helmet/CSP, the `/api`
-guard. It needs no credentials, and it must land before M7 exposes anything.
+Container and deploy — Dockerfile, `pnpm deploy` prune, GH Actions to GHCR,
+`docs/deploy.md` and `deploy/example/`. M5 landed first on purpose: nothing
+should be exposed before there is a login in front of it.

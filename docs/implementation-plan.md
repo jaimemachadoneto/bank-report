@@ -7,7 +7,7 @@ get them into Actual Budget short of hand entry. `repos/bank-repost` is an empty
 (**zero commits**) whose only real content is three genuine sample exports in `input/`.
 
 The goal is a self-hosted web app that ingests those exports — by drag & drop or by pulling
-them from a OneDrive folder — sanitizes them into SQLite, works out which Actual account
+them by hand — sanitizes them into SQLite, works out which Actual account
 each file belongs to, shows per transaction whether it is already in the budget, and pushes
 only the missing ones so nothing is ever duplicated.
 
@@ -28,7 +28,7 @@ Three things make this more than a CSV importer:
 | --------------- | --------------------------------------------------------------------------------------------------------------------- |
 | Stack           | Full-stack TypeScript: Vite + React + Tailwind + Framer Motion; Fastify + SQLite; SheetJS; official `@actual-app/api` |
 | Actual Budget   | Self-hosted actual-server **in the same cluster**, reached over cluster DNS                                           |
-| OneDrive        | Real Microsoft Graph OAuth integration                                                                                |
+| ~~OneDrive~~    | **Dropped** — see "OneDrive, and why it is not here"                                                                  |
 | Hosting         | Kubernetes; **the user's GitOps repo owns the rollout**                                                               |
 | This repo ships | Dockerfile + GitHub Actions publishing to GHCR, a documented deployment contract, reference manifests to copy         |
 | App auth        | Single password from a Secret + signed httpOnly cookie session                                                        |
@@ -186,13 +186,10 @@ occurrence index below is not a nicety.
 - **SheetJS**: npm `xlsx` is frozen at **0.18.5** (four years stale, known ReDoS advisories);
   current CE is **0.20.3**, distributed only from `cdn.sheetjs.com`. ExcelJS cannot read
   `.xls` at all. (Open question 7.)
-- **Microsoft Graph**: the **device authorization grant needs no redirect URI and no client
-  secret**, which deletes all coupling between the Azure registration and the Ingress
-  hostname. Refresh tokens have a 90-day inactivity limit and no maximum age, so a poller
-  keeps one alive indefinitely. List by path
-  (`GET /me/drive/root:/{path}:/children`, paged at 200), download via `/content`, scope
-  `Files.Read offline_access`. v1.0 documents `delta` only at drive root and consumer
-  OneDrive diverges — so poll `children`, don't build on folder-scoped delta.
+- ~~**Microsoft Graph**~~ — researched, then dropped with the OneDrive milestone. The finding is
+  kept only because it would be the starting point if this ever comes back: the device
+  authorization grant needs no redirect URI and no client secret, which removes all coupling
+  between the Azure registration and the Ingress hostname.
 
 ---
 
@@ -227,9 +224,8 @@ bank-repost/
    │  ├─ parse/      raw-workbook, profile, registry, sanitize, layouts/*
    │  ├─ domain/     fingerprint, matcher, account-detection      ← all PURE
    │  ├─ actual/     gateway (the mutex), port, fake, mirror, push, reconcile
-   │  ├─ onedrive/   port, msal, graph, poller
    │  ├─ jobs/       serial in-process queue + SSE broadcast
-   │  └─ routes/     files, transactions, accounts, onedrive, jobs, auth, setup, health
+   │  └─ routes/     files, transactions, accounts, jobs, auth, setup, health
    └─ web/src/{routes,components,lib}/
 ```
 
@@ -371,7 +367,7 @@ a logic bug to mark the same fingerprint pushed twice.
 ### Fingerprinting and dedup
 
 **Our own idempotency.** File level is `content_hash` (sha256, unique) — a re-upload of
-identical bytes returns the existing file id and creates nothing. OneDrive additionally
+identical bytes returns the existing file id and creates nothing. A remote source would additionally
 short-circuits on unique `(source, source_ref, source_etag)` so an unchanged remote item is
 never re-downloaded.
 
@@ -559,14 +555,13 @@ duplicate    parse_failed         needs_account ←─────────�
 
 Every transition is idempotent and re-runnable:
 
-| Stage         | Key                                                | Notes                                                                                                                                                         |
-| ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| upload        | `content_hash` unique                              | duplicate detected at insert                                                                                                                                  |
-| onedrive poll | `(source, source_ref, source_etag)` unique         | no re-download when unchanged                                                                                                                                 |
-| parse         | pure `f(bytes, parser_version, profile, override)` | **refuses to delete pushed rows** — re-parse into a shadow set and diff instead, because a pushed row is the only link to a transaction that exists in Actual |
-| resolve       | pure `f(file, accounts, identities, hints)`        | learning is upsert-only                                                                                                                                       |
-| match         | pure `f(rows, snapshot, config)`                   | snapshot hashed so the UI can say "3 hours old"                                                                                                               |
-| push          | `imported_id` + `uq_txn_pushed_fp`                 | inert on replay                                                                                                                                               |
+| Stage   | Key                                                | Notes                                                                                                                                                         |
+| ------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| upload  | `content_hash` unique                              | duplicate detected at insert                                                                                                                                  |
+| parse   | pure `f(bytes, parser_version, profile, override)` | **refuses to delete pushed rows** — re-parse into a shadow set and diff instead, because a pushed row is the only link to a transaction that exists in Actual |
+| resolve | pure `f(file, accounts, identities, hints)`        | learning is upsert-only                                                                                                                                       |
+| match   | pure `f(rows, snapshot, config)`                   | snapshot hashed so the UI can say "3 hours old"                                                                                                               |
+| push    | `imported_id` + `uq_txn_pushed_fp`                 | inert on replay                                                                                                                                               |
 
 A `blocksPush` diagnostic still lands in `parsed` with the push action disabled — do not conflate
 "cannot parse" with "parsed, but look at this".
@@ -631,14 +626,14 @@ TanStack Query 5.**
   drag-to-close sheet, sticky action bar with `env(safe-area-inset-bottom)`, 44px targets,
   `tabular-nums` on every amount, `dvh` not `vh`.
 
-**Screens.** _Inbox_ — dropzone, "Scan OneDrive" with a last-scan timestamp, and cards for files
+**Screens.** _Inbox_ — dropzone and cards for files
 needing attention showing source, status, `22 transactions · 14 already in budget · 8 new`, and
 the detected account with its confidence; a file needing an account **inlines the picker** so
 resolving it is one tap with no navigation. _File detail_ — the account selector, a summary
 strip, per-row match state, an expandable view of the Actual transaction a row matched, a per-row
 ignore toggle, and a primary _Push 8 new transactions_ that opens the dry-run preview. _History_
 — a status timeline per file, grouped by month, with re-parse / re-check / view-raw-grid.
-_Settings_ — Actual connection, OneDrive connect and folder, learned identities **with a delete
+_Settings_ — Actual connection, learned identities **with a delete
 button** (a wrong learned mapping is worse than none, so learning must be visible and revocable),
 and the tunable thresholds.
 
@@ -772,9 +767,10 @@ first) and a SIGTERM handler that stops accepting jobs, drains the queue, calls
 cert-manager, and `whitelist-source-range` to your home/VPN CIDR as an extra layer. Fastify runs
 `trustProxy: true` so `req.ip` is real for rate limiting — which makes it essential that any
 absolute URL is built from `PUBLIC_BASE_URL` and **never** from `Host`/`X-Forwarded-Host`.
-Optionally a default-deny egress NetworkPolicy allowing only DNS, actual-server, and
-`login.microsoftonline.com`/`graph.microsoft.com`: this app reads bank statements, and a
-compromised dependency should not be able to phone home.
+Optionally a default-deny egress NetworkPolicy allowing only DNS and actual-server: this app
+reads bank statements, and a compromised dependency should not be able to phone home. With
+OneDrive dropped there is no third-party egress at all, which makes that policy trivial to write
+and worth actually writing.
 
 ### Environment
 
@@ -785,20 +781,19 @@ deep.
 **ConfigMap** (nothing here is a credential, which keeps `kubectl describe` useful): `NODE_ENV`,
 `PORT=3000`, `LOG_LEVEL`, `PUBLIC_BASE_URL`, `DATA_DIR=/data`, `WEB_DIST_DIR`,
 `ACTUAL_SERVER_URL` (in-cluster, e.g. `http://actual.actual.svc.cluster.local:5006` — plain http
-is fine inside the cluster), `ACTUAL_SYNC_ID`, `ONEDRIVE_AUTH_MODE`, `AZURE_TENANT`,
-`AZURE_CLIENT_ID`, `ONEDRIVE_FOLDER_PATH`, `ONEDRIVE_POLL_INTERVAL_MS`, the matching tunables,
-and **`TZ=Europe/Madrid`**. `AZURE_CLIENT_ID` is deliberately not a secret: with device code we
-are a public client with no client secret at all.
+is fine inside the cluster), `ACTUAL_SYNC_ID`, `COOKIE_SECURE=true`, the matching tunables, and
+**`TZ=Europe/Madrid`**.
 
-**Secret**: `ACTUAL_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`, `TOKEN_ENCRYPTION_KEY`.
+**Secret**: `ACTUAL_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`. (`TOKEN_ENCRYPTION_KEY`
+went with OneDrive: nothing else in the app stores a third-party credential at rest.)
 (`ACTUAL_BUDGET_ENCRYPTION_PASSWORD` is not needed: the budget is not E2E encrypted — OQ 2.)
 `deploy/example/secret.example.yaml` carries placeholders and a pointer to SOPS or
 sealed-secrets; the real Secret is never committed.
 
 ### First run must not crashloop
 
-The k8s-specific decision that matters most: **missing Actual or OneDrive credentials must not
-kill the process.** A `CrashLoopBackOff` gives no UI, no findable logs, and no way to complete an
+The k8s-specific decision that matters most: **missing Actual credentials must not kill the
+process.** A `CrashLoopBackOff` gives no UI, no findable logs, and no way to complete an
 interactive OAuth. So those vars are optional in the schema, their absence puts the app in a
 `degraded` mode (`/healthz` and `/readyz` both 200, `{actual: "unconfigured"}`), and the SPA
 renders Settings explaining what is missing from `GET /api/setup/status`. Only
@@ -807,49 +802,78 @@ cannot be safely exposed at all.
 
 ### App auth
 
-`@fastify/secure-session` keyed from `SESSION_SECRET`: a **stateless sealed cookie**, so sessions
-survive the pod restart that happens on _every_ release under `Recreate`. `httpOnly`, `secure`,
-`SameSite=Lax`, 30-day rolling. The password is verified with `node:crypto.scrypt` (N=2¹⁶) and
+A **stateless signed cookie** keyed from `SESSION_SECRET`, so sessions survive the pod restart
+that happens on _every_ release under `Recreate`. `httpOnly`, `secure`, `SameSite=Lax`, 30-day
+rolling, re-issued at most once a day so "rolling" costs one `Set-Cookie` rather than one per
+request.
+
+> **Deviation from this plan, decided while building M5.** It said `@fastify/secure-session`, which
+> seals the cookie with libsodium — and pulls in `sodium-native`, a second native module. That
+> contradicts the very next sentence, which chooses scrypt over argon2 and bcrypt precisely because
+> "the native surface here is already as small as Actual allows". The session's entire content is
+> the timestamp it was issued at; there is nothing in it the client may not read. So **signing is
+> the right primitive and encryption would be theatre**, and `@fastify/cookie`'s signed cookies
+> give exactly that with no native dependency and no hand-rolled crypto. Dropping OneDrive removed
+> the counter-argument: `TOKEN_ENCRYPTION_KEY` and its AES-256-GCM cache were the only other place
+> the app would have sealed anything, so there is no longer a shared primitive to be consistent
+> with.
+
+Two details the tests pin down, because both are ways this goes quietly wrong. A session dated in
+the **future** is rejected, so a clock change cannot extend one indefinitely. And logout uses
+`clearCookie`, not `setCookie` with an empty value — a _signed_ empty string is not empty, it is a
+signature, and the browser would go on storing it. The password is verified with `node:crypto.scrypt` (N=2¹⁶) and
 `timingSafeEqual` — **not** argon2 or bcrypt, both native modules, and the native surface here is
 already as small as Actual allows. `APP_PASSWORD_HASH` comes from `tools/hash-password.ts` so the
 plaintext never reaches git or a manifest. `@fastify/rate-limit` on login (5 per 5 min per IP),
 `@fastify/helmet` with a CSP that Vite's hashed assets satisfy, and one `preHandler` guarding
 everything under `/api` except `login`, `healthz`, `readyz`. `SameSite=Lax` plus an `Origin`
-check on mutating routes is sufficient CSRF defence; there is no cross-origin surface.
+check on mutating routes is sufficient CSRF defence; there is no cross-origin surface. A _missing_
+`Origin` is allowed, because a browser always sends one on a cross-origin write — so absence means
+a non-browser client, not an attack, and `curl` keeps working.
+
+**The rate limit needs the login route declared inside a nested `register`.** Plugin registration
+is deferred to `ready()`, and `@fastify/rate-limit` applies a route's limit through an `onRoute`
+hook — so a route declared beside the `register` call is created before that hook exists and is
+**silently never limited**. It fails open, with no error and no warning, which is why there is a
+test that counts six attempts.
+
+The CSP claim was checked rather than assumed: the built `index.html` carries exactly one external
+module script and no inline `<script>` or `<style>`, so `script-src 'self'` holds with no nonce and
+no `'unsafe-inline'`. `style-src` keeps `'unsafe-inline'` for the style _attributes_ Vite and
+Tailwind can still emit; `motion` writes through `element.style`, which CSP does not govern at
+all.
 
 _Not_ Ingress basic auth: no logout, no expiry, a poor mobile prompt, and — decisive — it cannot
-gate only part of the app while the device-code endpoints need a real session to bind to. Keep
+gate only part of the app. Keep
 `whitelist-source-range` as an additional layer. If the cluster already runs oauth2-proxy or
 authentik, take that instead — the change is deleting `auth/` and trusting `X-Forwarded-Email`.
 
-### OneDrive: device code flow
+### OneDrive, and why it is not here
 
-**Recommendation: the OAuth 2.0 device authorization grant** via `@azure/msal-node`
-`PublicClientApplication` — a change from the authorization-code-with-PKCE approach I suggested
-earlier, and a clear improvement here:
+**Dropped on 2026-09-09, after M4, by the user's decision: "I don't see value for now."** The
+design that was here — device authorization grant via `@azure/msal-node`, an encrypted MSAL token
+cache, folder polling, `(source_ref, etag)` dedupe — is in git history if it is ever wanted back.
 
-- **No redirect URI**, confirmed in Microsoft's own reply-URL documentation. That removes all
-  coupling between the Azure registration and the Ingress hostname, and sidesteps the
-  personal-account rules (no query params, no wildcards, case-sensitive paths).
-- **No client secret** — one fewer credential to store, rotate, or leak from a PVC snapshot.
-- **Identical locally and in-cluster**, so the OneDrive milestone is testable on a laptop and
-  deploys unchanged.
-- The UX is a one-time modal — "go to microsoft.com/devicelogin and enter `K7QM-9XZR`" — which
-  works even while configuring from a phone. Poll server-side with a countdown; the code expires
-  in 15 minutes.
+What dropping it buys, beyond not building it:
 
-Needs an app registration with **Allow public client flows = Yes** and delegated scopes
-`Files.Read offline_access User.Read`. Tokens persist through a MSAL `ICachePlugin` into SQLite,
-**encrypted at rest** with AES-256-GCM (`node:crypto`, fresh IV per write) keyed by
-`TOKEN_ENCRYPTION_KEY` — a refresh token is a live, until-revoked bearer credential for the
-user's OneDrive, and a PVC snapshot or stale backup should not be enough to use it. Never
-hand-roll refresh: always `acquireTokenSilent`, and on `InteractionRequiredAuthError` set
-`needs_consent`, surface it in Settings, and stop the poller rather than hammering the token
-endpoint.
+- **No third-party credential at rest.** `TOKEN_ENCRYPTION_KEY` and the AES-256-GCM token cache
+  disappear, and with them the risk a PVC snapshot or stale backup hands someone a live,
+  until-revoked bearer token for a personal OneDrive.
+- **No third-party egress**, which turns the default-deny NetworkPolicy from a nuisance into two
+  lines.
+- **No Azure app registration** to create, consent to, or keep alive — and no 90-day refresh
+  inactivity clock quietly expiring while nobody uploads a statement.
+- **No poller, no background job queue, no `needs_consent` state** in the UI or the schema.
 
-`ONEDRIVE_AUTH_MODE=client_credentials` stays available: if the folder is in OneDrive **for
-Business** and the user has tenant admin, app-only `Files.Read.All` with admin consent removes
-the interactive step permanently. It does not exist for consumer OneDrive — hence OQ 1.
+What it costs: statements arrive only by dropping them on the page. That is the flow the whole
+app was already built and tested around, so nothing needs to change to remove this — which is
+itself the argument that upload was always the real path and OneDrive was convenience.
+
+**The database keeps its remote-source columns.** `source_files.source` still permits
+`'onedrive'`, and the `(source, source_ref, source_etag)` unique index still exists, because
+migration `001` is applied, checksummed and forward-only — editing it is refused at boot by
+design. They are inert, they cost nothing, and they are exactly what a future remote source would
+need.
 
 ### Running locally
 
@@ -874,8 +898,8 @@ Each ends green on `fmt` → `lint` → `check` → `build`, and each is indepen
 | **M2** | **Persistence + all three layouts.** Kysely + migrations + the `/data` layout; the profile registry with all three detectors, the generic fallback, `layout_overrides`, and the raw-grid viewer; the balance-chain validator; fingerprinting with the occurrence index; Inbox and History on real data; job queue + SSE               | none        |
 | **M3** | **Matching + account detection against `FakeActual`.** The matcher, the four-tier detector, `needs_account` and its evidence panel, manual override, learned identities and hints, per-row check marks, File detail, the dry-run preview UI. **The last credential-free phase, and it holds most of the product value**               | none        |
 | **M4** | ✅ **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first                         | **Actual**  |
-| **M5** | **App auth.** Login, sealed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                            | none        |
-| **M6** | **OneDrive.** Device-code flow, encrypted token cache, folder listing and download, `(source_ref, etag)` dedupe, the poller, "Scan now", Settings connection UI and re-consent                                                                                                                                                        | **Azure**   |
+| **M5** | ✅ **App auth.** Login, signed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                         | none        |
+| ~~M6~~ | ~~**OneDrive.**~~ **Dropped** — see "OneDrive, and why it is not here". The milestone numbers below are left as they are, because they are labels used elsewhere in this document, not an ordering                                                                                                                                    | —           |
 | **M7** | **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/example/`, then hand the image tag to your GitOps repo                                                                                                                                                                 | registry    |
 | **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image                                                                                                                               | none        |
 
@@ -900,7 +924,8 @@ account fed by another importer cannot anchor these scenarios at all.
 The shape worth noticing: **M0–M3 and M5 need no credentials.** Roughly 70% of the work — every
 parser, the whole matching engine, the entire UI — is buildable and fully testable before you
 produce a single secret, and the credential-dependent phases are thin adapters behind interfaces
-whose behaviour is already pinned by tests.
+whose behaviour is already pinned by tests. With M6 dropped, **Actual is the only third party this
+app talks to at all**, and `ACTUAL_PASSWORD` the only third-party credential it holds.
 
 ---
 
@@ -957,8 +982,7 @@ are a superset; `parseToCents` never returns a non-integer; and **no parsed fiel
 **Integration tests** boot the real Fastify app through `buildApp(deps)` and drive it with
 `app.inject()` against `:memory:` SQLite — no port, no network, milliseconds per test. They cover
 upload → parse → detect → ambiguous → override → dry-run → push, re-upload as a no-op, and a
-mid-batch push failure followed by `reconcilePushRun` and a retry that adds nothing. `FakeGraph`
-models paging and `401 → InteractionRequired` so the poller's error handling is exercised.
+mid-batch push failure followed by `reconcilePushRun` and a retry that adds nothing.
 
 **A contract test**, skipped unless `ACTUAL_E2E=1`, runs the same scenario table through both
 `FakeActual` and the real gateway against a **throwaway** budget and asserts the dry-run outcomes
@@ -1014,9 +1038,7 @@ End to end, once M4 lands:
 
 None of these block starting; each is needed by the milestone shown.
 
-1. **Is the OneDrive account personal (MSA) or work/school?** (M6) Decides whether app-only
-   `client_credentials` is possible at all — it is not for consumer OneDrive. Device code works
-   either way, which is why the plan defaults to it.
+1. ~~**Is the OneDrive account personal (MSA) or work/school?**~~ **Moot:** OneDrive is dropped.
 2. ~~**Is the Actual budget end-to-end encrypted?**~~ (M4) **Answered: no.** So there is no third
    secret: `downloadBudget(syncId)` is called without the file-password option, and
    `ACTUAL_BUDGET_ENCRYPTION_PASSWORD` drops out of the Secret entirely. The only Actual
@@ -1065,8 +1087,9 @@ None of these block starting; each is needed by the milestone shown.
    `vendor/xlsx-0.20.3.tgz`** and depending on `file:./vendor/...`, so image builds are
    reproducible and offline, at the cost of a ~1 MB binary in git and manual upgrade tracking. The
    alternative makes every Docker build depend on that CDN staying up. The ReDoS exposure in
-   0.18.5 is low here — inputs are your own bank exports, not internet-supplied — but the files do
-   arrive from a OneDrive folder, so it is not zero.
+   0.18.5 is low here — inputs are your own bank exports, not internet-supplied. With OneDrive
+   dropped, every file is one a logged-in user chose and uploaded, so the exposure is lower still,
+   though a malformed export could still come from the bank.
 
 8. ~~**`devenv.nix` is untracked**~~ — **Resolved:** the project was re-linked with
    `base link bank-report --lang node --vendor`, which copies the shared modules into `devenv/`

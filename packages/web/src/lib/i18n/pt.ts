@@ -121,6 +121,16 @@ export const pt: Messages = {
       `Vais atribuir um extrato de cartão a ${accountName}, que não parece uma conta de cartão. Se essa conta já recebe os débitos do cartão, os valores seriam contados duas vezes.`,
   },
 
+  login: {
+    subtitle: 'Inicie sessão para continuar.',
+    password: 'Palavra-passe',
+    signIn: 'Entrar',
+    signingIn: 'A entrar',
+    signOut: 'Sair',
+    failed: 'Essa palavra-passe não está correta.',
+    expired: 'A sua sessão terminou. Entre novamente.',
+  },
+
   push: {
     title: 'Enviar para o Actual',
     preparing: 'A perguntar ao Actual o que vai fazer',

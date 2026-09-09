@@ -172,6 +172,17 @@ export const setIncludeRequestSchema = z.object({
   reason: z.string().nullable().optional(),
 });
 
+export const loginRequestSchema = z.object({
+  password: z.string().min(1).max(1024),
+});
+
+export const authStatusSchema = z.object({
+  /** False when no password is configured, which only happens outside production. */
+  required: z.boolean(),
+  authenticated: z.boolean(),
+});
+export type AuthStatus = z.infer<typeof authStatusSchema>;
+
 export const pushResultSchema = z.object({
   fileId: z.number().int(),
   runId: z.number().int(),
