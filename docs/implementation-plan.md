@@ -992,12 +992,13 @@ None of these block starting; each is needed by the milestone shown.
 3. ~~**Does actual-server use OIDC login rather than a password?**~~ (M4) **Answered: password,
    not OIDC.** So `init({ serverURL, password })` is the right call.
 
-   The HTTPS-terminating reverse proxy in front of actual-server is the *external* path, for
+   The HTTPS-terminating reverse proxy in front of actual-server is the _external_ path, for
    browsers. This app runs in the same cluster and reaches actual-server directly over cluster DNS,
    so `ACTUAL_SERVER_URL` stays plain http as originally planned
    (`http://actual.actual.svc.cluster.local:5006`) and the proxy is not in that path at all — no
    proxy buffering, timeout or extra-auth concerns apply to the API client. Locally, the same
    plain-http assumption holds through `kubectl port-forward`.
+
 4. ~~**Is any target account also fed by GoCardless/SimpleFIN?**~~ (M4) **Answered: no.** Every
    transaction is entered by hand or by this app, so no other importer writes an `imported_id`.
    The `strictIdChecking` hazard therefore cannot fire in practice: no existing row will carry a
@@ -1043,6 +1044,7 @@ None of these block starting; each is needed by the milestone shown.
    (`NODE_MODULE_VERSION 137`) while the pin provides Node 22 (`127`), because every earlier test
    run had used the system Node outside the shell. Reinstalling inside the shell fixed it. Run the
    verbs through `devenv shell` — that is the ABI the `node:22` runtime image will have.
+
 9. **Deletion propagation** (M8): when a row vanishes from a re-export, warn only (my
    recommendation — auto-delete is how import tools destroy budgets), or offer a bulk delete?
 10. **Retention** (M8): keep every raw `.xls` forever (recommended, content-addressed, with a
