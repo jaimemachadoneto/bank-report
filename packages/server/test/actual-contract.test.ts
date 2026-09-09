@@ -58,19 +58,35 @@ describe.skipIf(!enabled)('the fake and the real API agree', () => {
     const accounts = await gateway.getAccounts();
     const open = accounts.filter((a) => !a.closed);
     expect(open.length, 'the throwaway budget needs at least one open account').toBeGreaterThan(0);
-    accountId = open[0]!.id;
 
     const today = toIsoDate(new Date().toISOString().slice(0, 10));
-    existing = await gateway.getTransactions(
-      accountId,
-      addDays(today, -WINDOW_DAYS),
-      addDays(today, WINDOW_DAYS),
+    const from = addDays(today, -WINDOW_DAYS);
+    const to = addDays(today, WINDOW_DAYS);
+
+    // Pick the account with the most anchors rather than the first one. "The
+    // first open account" is arbitrary, and an empty one makes every fuzzy
+    // scenario skip — a green run that proved nothing.
+    let best: { id: string; rows: readonly ActualTransaction[]; anchors: number } | null = null;
+    for (const account of open) {
+      const rows = await gateway.getTransactions(account.id, from, to);
+      const anchors = rows.filter((t) => t.importedId === null && !t.reconciled).length;
+      if (!best || anchors > best.anchors) best = { id: account.id, rows, anchors };
+    }
+
+    accountId = best!.id;
+    existing = best!.rows;
+
+    // Counts only: this budget is a copy of a real one, so no account names.
+
+    console.log(
+      `[contract] ${open.length} open accounts; richest has ${existing.length} transactions ` +
+        `in the window and ${best!.anchors} usable as anchors`,
     );
 
     // The fake starts as a copy of the real account, so any disagreement is a
     // difference in the algorithm rather than a difference in the data.
     fake = new FakeActual();
-    fake.addAccount({ id: accountId, name: open[0]!.name });
+    fake.addAccount({ id: accountId, name: 'contract' });
     for (const transaction of existing) fake.addTransaction({ ...transaction });
   }, 180_000);
 
@@ -121,12 +137,13 @@ describe.skipIf(!enabled)('the fake and the real API agree', () => {
     expect((await outcomes(gateway, rows))[0]!.outcome).toBe('add');
   }, 60_000);
 
-  it('agrees on the whole scenario table against real data', async () => {
+  it('agrees on the whole scenario table against real data', async (ctx) => {
     const anchor = existing.find((t) => t.importedId === null && !t.reconciled);
     if (!anchor) {
-      // Every row already carries an imported id, so strictIdChecking makes
-      // fuzzy matching impossible and the table would prove nothing.
-      expect(existing.length).toBeGreaterThanOrEqual(0);
+      // Skip loudly rather than return quietly: with no anchor there is nothing
+      // for the fuzzy passes to match against, and a green vacuous contract test
+      // is worse than no contract test. The beforeAll line reports the count.
+      ctx.skip();
       return;
     }
 
@@ -156,9 +173,12 @@ describe.skipIf(!enabled)('the fake and the real API agree', () => {
     expect(await outcomes(fake, rows)).toEqual(await outcomes(gateway, rows));
   }, 60_000);
 
-  it('agrees that two rows cannot claim one existing transaction', async () => {
+  it('agrees that two rows cannot claim one existing transaction', async (ctx) => {
     const anchor = existing.find((t) => t.importedId === null && !t.reconciled);
-    if (!anchor) return;
+    if (!anchor) {
+      ctx.skip();
+      return;
+    }
 
     // hasMatched stops the second row from claiming what the first took.
     const rows = [

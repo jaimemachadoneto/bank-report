@@ -94,11 +94,13 @@ Two out of three is refused at boot as a typo rather than a configuration.
 > **Point it at a throwaway budget first.** `downloadBudget` pulls a full local
 > copy of whatever sync id you give it.
 
-### The one thing M4 could not verify without credentials
+### The contract test — run it after touching the matcher or the fake
 
 `FakeActual` reimplements Actual's reconcile algorithm from upstream source, and
-every other test trusts that reimplementation. The test that checks it is still
-true is skipped until you run it:
+every other test trusts that reimplementation. This is the test that checks it is
+still true. **It has been run against the real server and passes** — all four
+scenarios, against an account with 69 transactions. It stays skipped by default
+because it needs credentials and a network:
 
 ```bash
 ACTUAL_E2E=1 ACTUAL_SERVER_URL=… ACTUAL_PASSWORD=… ACTUAL_E2E_SYNC_ID=<throwaway> \
@@ -106,8 +108,16 @@ ACTUAL_E2E=1 ACTUAL_SERVER_URL=… ACTUAL_PASSWORD=… ACTUAL_E2E_SYNC_ID=<throw
 ```
 
 It runs the same scenarios through the fake and the real API and asserts they
-predict the same outcome per row. Every call is `dryRun: true`, and it refuses to
-start if `ACTUAL_E2E_SYNC_ID` equals `ACTUAL_SYNC_ID`.
+predict the same outcome per row: an unseen row is added; the same day and exact
+amount merges; five days out still merges (inside Actual's ±7, outside our ±3);
+twenty days out is added; one cent off is added; and two identical rows cannot
+both claim one existing transaction. It finishes by asserting the budget holds
+the same transaction ids it started with.
+
+Every call is `dryRun: true`, and it refuses to start if `ACTUAL_E2E_SYNC_ID`
+equals `ACTUAL_SYNC_ID`. It picks the account with the most usable anchors rather
+than the first one, and **skips loudly** if it finds none — a contract test that
+passes vacuously is worse than no contract test.
 
 ### Next: M5
 

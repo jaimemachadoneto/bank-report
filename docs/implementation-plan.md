@@ -882,10 +882,20 @@ Each ends green on `fmt` → `lint` → `check` → `build`, and each is indepen
 **M4 landed without credentials being available**, and that is worth recording as a property of
 the design rather than luck. The gateway is a pure adapter typechecked against the real `@types`;
 everything with behaviour in it — the lease, batching, the ledger, `reconcilePushRun`, the boot
-repair — lives in `services/push.ts` above the port and is tested against `FakeActual`. What still
-needs credentials is exactly one thing: running `ACTUAL_E2E=1` to confirm the fake and the real API
-predict the same outcomes. Until that runs, the fake is an assertion about upstream, not a verified
-fact.
+repair — lives in `services/push.ts` above the port and is tested against `FakeActual`.
+
+**The contract test has since been run against the real server and passes**, against a copy of the
+production budget with 69 transactions in the window. So `FakeActual` is now a verified claim about
+upstream rather than an assertion: on an unseen row, an exact same-day amount, ±5 days, ±20 days,
+a one-cent difference and the two-rows-one-match case, the fake and `@actual-app/api` 26.9.0 agree
+row for row.
+
+Two things that first run taught, both now fixed in the test. It picked the _first_ open account,
+which happened to be the one empty account of seven, so every fuzzy scenario silently returned and
+the suite went green having proved nothing — it now picks the account with the most usable anchors
+and calls `ctx.skip()` rather than returning quietly. And a "usable anchor" has to be a row with no
+`imported_id`: once a row carries one, `strictIdChecking` makes fuzzy matching impossible, so an
+account fed by another importer cannot anchor these scenarios at all.
 
 The shape worth noticing: **M0–M3 and M5 need no credentials.** Roughly 70% of the work — every
 parser, the whole matching engine, the entire UI — is buildable and fully testable before you
@@ -1016,10 +1026,14 @@ None of these block starting; each is needed by the milestone shown.
 
    The HTTPS-terminating reverse proxy in front of actual-server is the _external_ path, for
    browsers. This app runs in the same cluster and reaches actual-server directly over cluster DNS,
-   so `ACTUAL_SERVER_URL` stays plain http as originally planned
-   (`http://actual.actual.svc.cluster.local:5006`) and the proxy is not in that path at all — no
-   proxy buffering, timeout or extra-auth concerns apply to the API client. Locally, the same
-   plain-http assumption holds through `kubectl port-forward`.
+   so `ACTUAL_SERVER_URL` stays plain http as originally planned and the proxy is not in that path
+   at all — no proxy buffering, timeout or extra-auth concerns apply to the API client.
+
+   **The service is `actual` in namespace `selfhosted`, not `actual`**, so the in-cluster URL is
+   `http://actual.selfhosted.svc.cluster.local:5006`. Externally it is routed by a Gateway API
+   `HTTPRoute` (not an Ingress) to `https://actual.jaimenet.com`, which is what a developer machine
+   outside the cluster uses — `/account/needs-bootstrap` there confirms
+   `loginMethod: password`, `bootstrapped: true`, sync-server 26.2.0.
 
 4. ~~**Is any target account also fed by GoCardless/SimpleFIN?**~~ (M4) **Answered: no.** Every
    transaction is entered by hand or by this app, so no other importer writes an `imported_id`.
