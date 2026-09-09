@@ -1,0 +1,17 @@
+/input/
+/data/
+/.data/
+/blobs/
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+
+*.xls
+*.xlsx
+*.csv
+!packages/server/test/fixtures/**/*.xls
+
+.env
+.env.*
+!.env.example
