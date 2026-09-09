@@ -78,6 +78,20 @@ Checked against upstream source and a stdlib OLE2/BIFF8 dump of the real files, 
   `getTransactions(accountId, start, end)`, `aqlQuery(q)`,
   `importTransactions(accountId, txns, opts)` → `{errors, added, updated, updatedPreview}`,
   `sync()`, `shutdown()`.
+- **Corrected against the shipped 26.9.0 `@types` while building M4.** Four details differ from
+  what the signatures above imply, and each one is a silent bug if assumed:
+  - `getAccountBalance(id, cutoff?)` takes a **`Date`**, not an ISO string. Parsing `YYYY-MM-DD`
+    gives UTC midnight, which is the previous day in any negative-offset timezone, so the gateway
+    builds the `Date` in local time.
+  - `errors` is `Array<{ message: string }>`, not `string[]`.
+  - `updatedPreview` entries are `{transaction, existing?, ignored?, tombstone?}` — there is no
+    `importedId` field on them. The imported id is read off `entry.transaction.imported_id`, which
+    is still the only safe correlation key.
+  - **`getAccounts()` returns `id`, `name`, `offbudget`, `closed`, `balance_current` and
+    `account_group_id` — and nothing else.** `official_name` and `account_id` (the external id the
+    identity tier scores against) exist only in the AQL schema, so the account mirror reads
+    `aqlQuery(q('accounts').select([...]))` and then `getNote(id)` per account.
+  - `init()` documents `dataDir` as having to exist already; the gateway creates it.
 - **`dryRun: true` is a genuine side-effect-free preview** — it maps to `isPreview`, which
   skips both `createNewPayees` and `batchUpdateTransactions`. This one flag powers the
   per-row check marks _and_ the pre-push truthfulness check.
@@ -859,11 +873,19 @@ Each ends green on `fmt` → `lint` → `check` → `build`, and each is indepen
 | **M1** | **Thin vertical slice.** Drop a `.xls` → multipart POST → parse **one** layout (`Unknown-2.xls`) → rows in a table. No DB, no Actual, no auth. This kills the riskiest unknown on day one: that BIFF8 parsing of _these_ files works, phantom rows and `D:H` merges included                                                          | none        |
 | **M2** | **Persistence + all three layouts.** Kysely + migrations + the `/data` layout; the profile registry with all three detectors, the generic fallback, `layout_overrides`, and the raw-grid viewer; the balance-chain validator; fingerprinting with the occurrence index; Inbox and History on real data; job queue + SSE               | none        |
 | **M3** | **Matching + account detection against `FakeActual`.** The matcher, the four-tier detector, `needs_account` and its evidence panel, manual override, learned identities and hints, per-row check marks, File detail, the dry-run preview UI. **The last credential-free phase, and it holds most of the product value**               | none        |
-| **M4** | **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first                            | **Actual**  |
+| **M4** | ✅ **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first                         | **Actual**  |
 | **M5** | **App auth.** Login, sealed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                            | none        |
 | **M6** | **OneDrive.** Device-code flow, encrypted token cache, folder listing and download, `(source_ref, etag)` dedupe, the poller, "Scan now", Settings connection UI and re-consent                                                                                                                                                        | **Azure**   |
 | **M7** | **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/example/`, then hand the image tag to your GitOps repo                                                                                                                                                                 | registry    |
 | **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image                                                                                                                               | none        |
+
+**M4 landed without credentials being available**, and that is worth recording as a property of
+the design rather than luck. The gateway is a pure adapter typechecked against the real `@types`;
+everything with behaviour in it — the lease, batching, the ledger, `reconcilePushRun`, the boot
+repair — lives in `services/push.ts` above the port and is tested against `FakeActual`. What still
+needs credentials is exactly one thing: running `ACTUAL_E2E=1` to confirm the fake and the real API
+predict the same outcomes. Until that runs, the fake is an assertion about upstream, not a verified
+fact.
 
 The shape worth noticing: **M0–M3 and M5 need no credentials.** Roughly 70% of the work — every
 parser, the whole matching engine, the entire UI — is buildable and fully testable before you
@@ -1052,6 +1074,14 @@ None of these block starting; each is needed by the milestone shown.
 11. **Cluster specifics** (M7): storage class with RWO and ideally snapshots, ingress controller
     (the annotations above are nginx-specific), cert-manager present, node architecture, and
     whether GHCR needs an image pull secret.
-12. **Three samples is a thin basis for a parser.** Expect file #4 to break something — which is
+12. **A generic-layout file can never be pushed, and there is no way out of that yet** (M2 gap
+    found during M4). `GENERIC_PROFILE_USED` sets `blocksPush`, and the escape hatch is meant to be
+    "confirm the columns once". But `layout_overrides` has no write endpoint, and the raw bytes are
+    not stored — `source_files` keeps `content_hash` and `byte_size`, not the file — so even once
+    an override exists it can only affect the _next_ upload of that layout, never the file in
+    front of the user. Closing this needs a blob store (M8's retention work, pulled forward) plus
+    `POST /api/files/:id/layout` re-parsing from the stored bytes. Until then the third bank's
+    files park in the inbox.
+13. **Three samples is a thin basis for a parser.** Expect file #4 to break something — which is
     why the generic fallback, `layout_overrides` and the raw-grid viewer are in M2 rather than M8.
     The failure mode should be "here is the grid, tell me the columns", not a wrong import.

@@ -1,4 +1,10 @@
-import type { SourceFile, TransactionRow } from '@bank-report/shared';
+import type {
+  PushPreview,
+  PushResult,
+  ReconcileResult,
+  SourceFile,
+  TransactionRow,
+} from '@bank-report/shared';
 
 /** The evidence behind one match decision. */
 export interface MatchCandidate {
@@ -29,14 +35,37 @@ export interface AccountSummary {
   note: string | null;
 }
 
+/** Carries the server's refusal code, so the UI can explain rather than dump JSON. */
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string | null,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
   const headers = new Headers(init.headers);
   if (init.body) headers.set('content-type', 'application/json');
   const response = await fetch(url, { ...init, headers });
+
   if (!response.ok) {
-    const detail = await response.text();
-    throw new Error(detail || `${response.status} ${response.statusText}`);
+    const body = await response.text();
+    let code: string | null = null;
+    let message = body || `${response.status} ${response.statusText}`;
+    try {
+      const parsed = JSON.parse(body) as { error?: string; code?: string };
+      code = parsed.code ?? null;
+      message = parsed.error ?? message;
+    } catch {
+      // A non-JSON body is already the best message we have.
+    }
+    throw new ApiError(response.status, code, message);
   }
+
   return (await response.json()) as T;
 }
 
@@ -63,6 +92,13 @@ export const api = {
 
   recheck: (fileId: number) =>
     request<FileDetail>(`/api/files/${fileId}/recheck`, { method: 'POST' }),
+
+  previewPush: (fileId: number) => request<PushPreview>(`/api/files/${fileId}/push/preview`),
+
+  push: (fileId: number) => request<PushResult>(`/api/files/${fileId}/push`, { method: 'POST' }),
+
+  reconcile: (fileId: number) =>
+    request<ReconcileResult>(`/api/files/${fileId}/reconcile`, { method: 'POST' }),
 
   setInclude: (transactionId: number, include: boolean) =>
     request<{ ok: boolean }>(`/api/transactions/${transactionId}/include`, {

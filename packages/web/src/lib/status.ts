@@ -58,10 +58,32 @@ export function blockingDiagnostics(file: SourceFile) {
   return file.diagnostics.filter((d) => d.blocksPush);
 }
 
+/**
+ * A partly-sent or failed file is still pushable — that is the whole point of a
+ * content-derived imported_id, since resending what already landed adds nothing.
+ */
+const PUSHABLE: readonly FileStatus[] = [
+  'matched',
+  'account_resolved',
+  'partially_pushed',
+  'push_failed',
+];
+
 export function canPush(file: SourceFile): boolean {
   return (
-    (file.status === 'matched' || file.status === 'account_resolved') &&
-    blockingDiagnostics(file).length === 0 &&
-    file.newCount > 0
+    PUSHABLE.includes(file.status) &&
+    file.accountId !== null &&
+    blockingDiagnostics(file).length === 0
+  );
+}
+
+/** Checking against Actual only makes sense once something has been sent. */
+export function canVerify(file: SourceFile): boolean {
+  return (
+    file.accountId !== null &&
+    (file.status === 'partially_pushed' ||
+      file.status === 'push_failed' ||
+      file.status === 'consolidated' ||
+      file.status === 'pushing')
   );
 }

@@ -126,6 +126,36 @@ export const en = {
       `You are assigning a card statement to ${accountName}, which does not look like a card account. If that account already receives the card settlements, the amounts would be counted twice.`,
   },
 
+  push: {
+    title: 'Send to Actual',
+    preparing: 'Asking Actual what it will do',
+    willAdd: 'will be added as new transactions',
+    willMerge: 'will be merged into transactions Actual already has',
+    mergeHint:
+      'Actual looks seven days either side, wider than this app does, so it recognises a few rows as ones it already holds. Merging updates the existing transaction instead of creating a second one.',
+    nothing: 'There is nothing left to send.',
+    confirm: (n: number) => `Send ${n}`,
+    sending: 'Sending',
+    cancel: 'Cancel',
+    done: (added: number, merged: number) =>
+      `Sent: ${added} added, ${merged} merged into existing transactions.`,
+    partial: (failed: number) =>
+      `${failed} ${failed === 1 ? 'transaction' : 'transactions'} did not go through. Nothing was duplicated — check against Actual and send again.`,
+    verify: 'Check against Actual',
+    verifying: 'Checking',
+    verified: (confirmed: number, reopened: number) =>
+      reopened === 0
+        ? `Actual holds all ${confirmed}. Nothing left to send.`
+        : `Actual holds ${confirmed}; ${reopened} still need sending.`,
+    refused: {
+      no_account: 'Assign an account before sending.',
+      blocked_by_diagnostic: 'A warning above is blocking the send.',
+      push_in_progress: 'A send is already running for this file.',
+      not_found: 'This file no longer exists.',
+      run_not_found: 'There is no send to check.',
+    },
+  },
+
   diagnostics: {
     PHANTOM_ROWS_TRIMMED: (declared: number, actual: number) =>
       `The sheet declared ${declared} rows but only ${actual} contain data; ${declared - actual} phantom rows were ignored.`,
