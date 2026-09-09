@@ -1,0 +1,80 @@
+---
+name: CI
+
+on:
+  push:
+    branches: ['main']
+    tags: ['v*']
+  pull_request:
+    branches: ['main']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  verify:
+    name: Verify
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Node 22 to match the runtime image: better-sqlite3 is a native module
+      # and a different major produces a NODE_MODULE_VERSION mismatch.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - run: corepack enable
+      - run: pnpm install --frozen-lockfile
+
+      # The same verbs the devenv shell exposes, minus the nix.
+      - run: pnpm lint
+      - run: pnpm test
+      - run: pnpm build
+
+  image:
+    name: Build and push
+    runs-on: ubuntu-latest
+    # Never publish an image whose tests did not pass.
+    needs: verify
+    if: github.event_name != 'pull_request'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          # A moving 'main' tag for convenience and an immutable sha tag for the
+          # GitOps repo to pin: a cluster should never track a tag that moves
+          # under it.
+          tags: |
+            type=ref,event=branch
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=sha,format=long,prefix=sha-
+
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          # The cluster is amd64-only Talos, so a second architecture would
+          # double the build for nothing.
+          platforms: linux/amd64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

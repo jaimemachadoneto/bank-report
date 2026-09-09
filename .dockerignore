@@ -1,0 +1,22 @@
+# Docker anchors a bare pattern to the context root, unlike .gitignore which
+# matches at any depth. So every one of these needs an explicit **/, and
+# `*.tsbuildinfo` alone would let packages/*/tsconfig.tsbuildinfo through — a
+# stale incremental-build record that makes tsc skip emit and exit 0, producing
+# an image with no compiled output and no error.
+**/node_modules
+**/dist
+**/*.tsbuildinfo
+**/.data
+**/data
+**/blobs
+**/input
+**/coverage
+
+.git
+.github
+.devenv
+.direnv
+.claude
+devenv
+Dockerfile
+.dockerignore

@@ -763,8 +763,22 @@ loot-core loads the whole budget in-process, so 256Mi will OOMKill on a multi-ye
 first) and a SIGTERM handler that stops accepting jobs, drains the queue, calls
 `actual.shutdown()`, and closes SQLite.
 
-**Ingress** — `proxy-body-size: 16m` for uploads, `proxy-read-timeout: 3600` for SSE, TLS via
-cert-manager, and `whitelist-source-range` to your home/VPN CIDR as an extra layer. Fastify runs
+**Routing — corrected at M7 to match the cluster as it actually is.** This plan assumed an nginx
+Ingress. home-ops routes everything through **Gateway API** `HTTPRoute`s attached to the
+`envoy-internal` gateway in the `network` namespace, which is how `actual` itself is exposed. So
+there is no Ingress, and none of the nginx annotations below apply — no `proxy-body-size`, no
+`proxy-read-timeout`. The equivalent knobs, should uploads or long responses ever need them, live
+on the Gateway listener and in `HTTPRoute` timeouts.
+
+The rest of the deployment follows the shape every other app in that repository uses, which is
+worth more than following this document: a Flux `Kustomization` with `postBuild` substitution, the
+bjw-s `app-template` chart from an `OCIRepository`, an `ExternalSecret` reading 1Password through
+the `onepassword` `ClusterSecretStore`, and the `volsync` component for the data volume. See
+`docs/deploy.md` and `deploy/`.
+
+~~**Ingress**~~ — kept because the reasoning still applies wherever the equivalent setting lives:
+`proxy-body-size: 16m` for uploads, `proxy-read-timeout: 3600` for SSE, TLS via cert-manager, and
+`whitelist-source-range` to your home/VPN CIDR as an extra layer. Fastify runs
 `trustProxy: true` so `req.ip` is real for rate limiting — which makes it essential that any
 absolute URL is built from `PUBLIC_BASE_URL` and **never** from `Host`/`X-Forwarded-Host`.
 Optionally a default-deny egress NetworkPolicy allowing only DNS and actual-server: this app
@@ -900,7 +914,7 @@ Each ends green on `fmt` → `lint` → `check` → `build`, and each is indepen
 | **M4** | ✅ **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first                         | **Actual**  |
 | **M5** | ✅ **App auth.** Login, signed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                         | none        |
 | ~~M6~~ | ~~**OneDrive.**~~ **Dropped** — see "OneDrive, and why it is not here". The milestone numbers below are left as they are, because they are labels used elsewhere in this document, not an ordering                                                                                                                                    | —           |
-| **M7** | **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/example/`, then hand the image tag to your GitOps repo                                                                                                                                                                 | registry    |
+| **M7** | ✅ **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/`, then hand the image tag to your GitOps repo                                                                                                                                                                      | registry    |
 | **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image                                                                                                                               | none        |
 
 **M4 landed without credentials being available**, and that is worth recording as a property of
@@ -1108,9 +1122,11 @@ None of these block starting; each is needed by the milestone shown.
    recommendation — auto-delete is how import tools destroy budgets), or offer a bulk delete?
 10. **Retention** (M8): keep every raw `.xls` forever (recommended, content-addressed, with a
     `purge` command) or delete after consolidation?
-11. **Cluster specifics** (M7): storage class with RWO and ideally snapshots, ingress controller
-    (the annotations above are nginx-specific), cert-manager present, node architecture, and
-    whether GHCR needs an image pull secret.
+11. ~~**Cluster specifics**~~ (M7) **Answered by reading home-ops.** Four amd64 Talos nodes, so the
+    image is `linux/amd64` only. Rook-Ceph provides the RWO volume, claimed through the shared
+    `volsync` component exactly as `actual` does. Routing is Gateway API via `envoy-internal`, not
+    an ingress controller. GHCR needs no pull secret for a public package; make the package public
+    on first publish, or add one.
 12. **A generic-layout file can never be pushed, and there is no way out of that yet** (M2 gap
     found during M4). `GENERIC_PROFILE_USED` sets `blocksPush`, and the escape hatch is meant to be
     "confirm the columns once". But `layout_overrides` has no write endpoint, and the raw bytes are
