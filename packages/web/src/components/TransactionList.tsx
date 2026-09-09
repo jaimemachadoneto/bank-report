@@ -5,7 +5,7 @@ import { formatCents, formatDate, formatDateShort } from '../lib/format.js';
 import { useI18n } from '../lib/i18n/index.js';
 import { matchStateView } from '../lib/status.js';
 import { Explain } from './Explain.js';
-import { Status } from './primitives.js';
+import { Button, Status } from './primitives.js';
 
 type Row = TransactionRow & { id: number };
 type Candidates = Record<number, MatchCandidate[]>;
@@ -14,19 +14,22 @@ export function TransactionList({
   rows,
   candidates = {},
   showStatus = true,
+  onToggleInclude,
+  busyRowId = null,
 }: {
   rows: Row[];
   candidates?: Candidates;
   /** Before an account is resolved nothing has been compared, so the column
    *  would repeat "sin comprobar" on every row and mean nothing. */
   showStatus?: boolean;
+  /** Absent until an account is resolved: there is nothing to send before that. */
+  onToggleInclude?: ((row: Row) => void) | undefined;
+  busyRowId?: number | null;
 }) {
   const { t } = useI18n();
 
   if (rows.length === 0) {
-    return (
-      <p className="py-12 text-center text-sm text-fg-muted">Este archivo no tiene movimientos.</p>
-    );
+    return <p className="py-12 text-center text-sm text-fg-muted">{t.table.empty}</p>;
   }
 
   return (
@@ -35,7 +38,7 @@ export function TransactionList({
           financial columns sideways. */}
       <ul className="divide-y divide-line sm:hidden">
         {rows.map((row) => (
-          <li key={row.id} className="py-3">
+          <li key={row.id} className={`py-3 ${row.include ? '' : 'opacity-45'}`}>
             <div className="flex items-baseline justify-between gap-3">
               <span className="truncate font-medium text-fg">
                 {row.payeeName || row.conceptRaw}
@@ -45,6 +48,12 @@ export function TransactionList({
             <div className="mt-1 flex items-center gap-2 text-xs text-fg-subtle">
               <span className="tnum">{formatDate(row.postDate, t.locale)}</span>
               {showStatus && <MatchIndicator row={row} candidates={candidates[row.id] ?? []} />}
+              <IncludeToggle
+                row={row}
+                onToggle={onToggleInclude}
+                busy={busyRowId === row.id}
+                className="ml-auto"
+              />
             </div>
           </li>
         ))}
@@ -60,13 +69,16 @@ export function TransactionList({
               <Th className="w-28 text-right">{t.table.amount}</Th>
               <Th className="hidden w-28 pl-6 text-right lg:table-cell">{t.table.balance}</Th>
               {showStatus && <Th className="w-32 pl-8 text-right">{t.table.status}</Th>}
+              {onToggleInclude && <Th className="w-20 pl-3 text-right" />}
             </tr>
           </thead>
           <tbody>
             {rows.map((row) => (
               <tr
                 key={row.id}
-                className="border-b border-line/70 transition-colors last:border-0 hover:bg-raised/60"
+                className={`group border-b border-line/70 transition-colors last:border-0 hover:bg-raised/60 ${
+                  row.include ? '' : 'opacity-45'
+                }`}
               >
                 <td className="tnum py-2.5 pr-3 align-baseline text-fg-muted">
                   {formatDateShort(row.postDate, t.locale)}
@@ -90,6 +102,15 @@ export function TransactionList({
                     <MatchIndicator row={row} candidates={candidates[row.id] ?? []} />
                   </td>
                 )}
+                {onToggleInclude && (
+                  <td className="py-2.5 pl-3 text-right align-baseline">
+                    <IncludeToggle
+                      row={row}
+                      onToggle={onToggleInclude}
+                      busy={busyRowId === row.id}
+                    />
+                  </td>
+                )}
               </tr>
             ))}
           </tbody>
@@ -99,7 +120,46 @@ export function TransactionList({
   );
 }
 
-function Th({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+/**
+ * The only per-row decision that changes what happens: send this one, or don't.
+ * A row already in Actual has nothing left to decide, so it gets no control —
+ * an inert button is worse than no button.
+ */
+function IncludeToggle({
+  row,
+  onToggle,
+  busy,
+  className = '',
+}: {
+  row: Row;
+  onToggle?: ((row: Row) => void) | undefined;
+  busy: boolean;
+  className?: string;
+}) {
+  const { t } = useI18n();
+  if (!onToggle) return null;
+
+  if (row.pushState === 'pushed') {
+    return <span className={`text-xs text-fg-subtle ${className}`}>&nbsp;</span>;
+  }
+
+  const payee = row.payeeName || row.conceptRaw;
+
+  return (
+    <Button
+      size="sm"
+      variant="ghost"
+      disabled={busy}
+      onClick={() => onToggle(row)}
+      title={row.include ? t.row.skipTitle(payee) : t.row.includeTitle(payee)}
+      className={className}
+    >
+      {row.include ? t.row.skip : t.row.include}
+    </Button>
+  );
+}
+
+function Th({ children, className = '' }: { children?: React.ReactNode; className?: string }) {
   return (
     <th
       scope="col"
@@ -146,7 +206,7 @@ function MatchIndicator({ row, candidates }: { row: Row; candidates: MatchCandid
 
       {explanation.candidates.length > 0 && (
         <div className="mt-2.5 border-t border-line pt-2.5">
-          <p className="mb-1.5 font-medium text-fg">Comparado con lo que hay en Actual</p>
+          <p className="mb-1.5 font-medium text-fg">{t.table.comparedWith}</p>
           <ul className="space-y-1">
             {explanation.candidates.slice(0, 3).map((c) => (
               <li key={c.actualTxnId} className="flex items-baseline gap-2">

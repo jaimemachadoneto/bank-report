@@ -541,7 +541,8 @@ export class Repository {
            COUNT(*) AS total,
            SUM(CASE WHEN match_state IN ('matched', 'already_pushed') THEN 1 ELSE 0 END) AS matched,
            SUM(CASE WHEN match_state = 'unmatched' THEN 1 ELSE 0 END) AS unmatched,
-           SUM(CASE WHEN match_state = 'ambiguous' THEN 1 ELSE 0 END) AS ambiguous
+           SUM(CASE WHEN match_state = 'ambiguous' THEN 1 ELSE 0 END) AS ambiguous,
+           SUM(CASE WHEN include = 1 AND push_state IN ('pending', 'failed') THEN 1 ELSE 0 END) AS pending
          FROM transactions WHERE file_id = ?`,
       )
       .get(r.id) as {
@@ -549,6 +550,7 @@ export class Repository {
       matched: number | null;
       unmatched: number | null;
       ambiguous: number | null;
+      pending: number | null;
     };
 
     return {
@@ -567,6 +569,7 @@ export class Repository {
       matchedCount: counts.matched ?? 0,
       newCount: counts.unmatched ?? 0,
       ambiguousCount: counts.ambiguous ?? 0,
+      pendingCount: counts.pending ?? 0,
       balanceChainOk: r.balance_chain_ok === null ? null : r.balance_chain_ok === 1,
       accountId: r.account_id,
       accountName: r.account_id
@@ -622,6 +625,46 @@ export class Repository {
       .prepare('SELECT discarded_json FROM source_files WHERE id = ?')
       .get(fileId) as { discarded_json: string | null } | undefined;
     return row?.discarded_json ? (JSON.parse(row.discarded_json) as DiscardedRow[]) : [];
+  }
+
+  /**
+   * Rows from every *other* file that already has an account, so a transfer can
+   * be paired against the statement of the account on the other side.
+   */
+  transferCounterparts(fileId: number, from: string, to: string): CounterpartRowRecord[] {
+    const rows = this.db
+      .prepare(
+        `SELECT t.id, t.post_date, t.amount_cents, t.concept_raw,
+                f.id AS file_id, f.filename, f.account_id,
+                COALESCE(a.name, f.account_id) AS account_name
+         FROM transactions t
+         JOIN source_files f ON f.id = t.file_id
+         LEFT JOIN accounts a ON a.id = f.account_id
+         WHERE t.file_id != ?
+           AND f.account_id IS NOT NULL
+           AND t.post_date BETWEEN ? AND ?`,
+      )
+      .all(fileId, from, to) as {
+      id: number;
+      post_date: string;
+      amount_cents: number;
+      concept_raw: string;
+      file_id: number;
+      filename: string;
+      account_id: string;
+      account_name: string;
+    }[];
+
+    return rows.map((r) => ({
+      id: r.id,
+      postDate: r.post_date,
+      amountCents: r.amount_cents,
+      conceptRaw: r.concept_raw,
+      fileId: r.file_id,
+      filename: r.filename,
+      accountId: r.account_id,
+      accountName: r.account_name,
+    }));
   }
 
   // ---------------------------------------------------------------------------
@@ -874,6 +917,17 @@ export class Repository {
     this.setStatus(fileId, status);
     return status;
   }
+}
+
+export interface CounterpartRowRecord {
+  readonly id: number;
+  readonly postDate: string;
+  readonly amountCents: number;
+  readonly conceptRaw: string;
+  readonly fileId: number;
+  readonly filename: string;
+  readonly accountId: string;
+  readonly accountName: string;
 }
 
 /** A row that still owes Actual a transaction. */

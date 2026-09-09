@@ -84,6 +84,21 @@ function scoreCandidate(
 }
 
 /**
+ * Two candidates the caller could swap without changing anything: same money, on
+ * the same day, from the same payee. Scores are compared too, because the concept
+ * leg also reads `notes`, and two rows that differ only there are not quite the
+ * same row.
+ */
+function interchangeable(a: Candidate, b: Candidate): boolean {
+  return (
+    a.actualAmountCents === b.actualAmountCents &&
+    a.actualDate === b.actualDate &&
+    (a.actualPayee ?? '') === (b.actualPayee ?? '') &&
+    a.score === b.score
+  );
+}
+
+/**
  * Four passes against the resolved account, cheapest first, all re-runnable.
  * Assignment is greedy one-to-one with each Actual id claimed once, mirroring
  * Actual's own hasMatched set.
@@ -148,7 +163,6 @@ export function matchRows(
   for (const { row, candidates } of order) {
     const available = candidates.filter((c) => !claimed.has(c.actualTxnId));
     const best = available[0];
-    const runnerUp = available[1];
 
     if (!best || best.score < 0.45) {
       results.set(row.id, {
@@ -161,7 +175,18 @@ export function matchRows(
       continue;
     }
 
-    const clearOfRunnerUp = !runnerUp || best.score - runnerUp.score >= config.margin;
+    // Everything close enough to the best that the margin rule would call it a
+    // tie. Sorted descending, so this is a prefix.
+    const contenders = available.slice(1).filter((c) => best.score - c.score < config.margin);
+
+    // A tie only forces a question when the answer matters. Two Actual
+    // transactions that agree on amount, date and payee are indistinguishable
+    // from each other, so linking to either is arbitrary rather than a guess,
+    // and the greedy claim below leaves the other for the next identical row —
+    // which is exactly the real 'OP.NET Orden Permanente -150.00' pair. A tie
+    // between candidates that genuinely differ still stops and asks.
+    const clearOfRunnerUp =
+      contenders.length === 0 || contenders.every((c) => interchangeable(best, c));
 
     if (best.score >= config.acceptScore && clearOfRunnerUp) {
       claimed.add(best.actualTxnId);

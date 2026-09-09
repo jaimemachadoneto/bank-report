@@ -14,12 +14,38 @@ import { PushService } from '../src/services/push.js';
 
 const TEST_IBAN = 'ES9121000418450200051332';
 
-function statementBytes(rows: unknown[][]): Buffer {
+function statementBytes(rows: unknown[][], props?: XLSX.FullProperties): Buffer {
   const sheet = XLSX.utils.aoa_to_sheet(rows);
   const book = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(book, sheet, 'Listado');
-  return XLSX.write(book, { type: 'buffer', bookType: 'xls' }) as Buffer;
+  if (props) book.Props = props;
+  // Spread rather than pass undefined: exactOptionalPropertyTypes rejects it.
+  return XLSX.write(book, {
+    type: 'buffer',
+    bookType: 'xls',
+    ...(props ? { Props: props } : {}),
+  }) as Buffer;
 }
+
+/**
+ * The Canal Financiero card template: OLE author, the title at A5, labels at
+ * row 6 and no balance column. SheetJS does write the OLE author into BIFF8, so
+ * the profile can be exercised without a binary fixture.
+ */
+const CARD_STATEMENT = [
+  [],
+  [],
+  [],
+  [],
+  ['Información de movimientos de tarjetas'],
+  [],
+  ['Fecha', 'Concepto', 'Fecha valor', 'Importe'],
+  [],
+  ['07/08/2026', 'COMPRA EN LIDL', '07/08/2026', -25.5],
+  ['08/08/2026', 'COMPRA EN ZARA', '08/08/2026', -30],
+  ['09/08/2026', 'PAGO RECIBO 4111111111111111', '09/08/2026', 120],
+  ['10/08/2026', 'COMPRA EN FNAC', '10/08/2026', -40],
+];
 
 const SAMPLE = [
   [`Cuenta: ${TEST_IBAN}`],
@@ -198,6 +224,41 @@ describe('upload pipeline', () => {
       uploaded: { status: string }[];
     };
     expect(res.uploaded[0]!.status).toBe('matched');
+  });
+
+  it('learns a card statement PAN when it resolves on its own', async () => {
+    // The identity token is only useful if it is kept. Without it the next
+    // month's export falls back to overlap scoring, and nothing can recognise
+    // 'TRASPASO A <pan>' in another account as pointing here.
+    h = harness((a) => {
+      a.addAccount({ id: 'card', name: 'Tarjeta' });
+      for (const [date, amount] of [
+        ['2026-08-07', -2550],
+        ['2026-08-08', -3000],
+        ['2026-08-09', 12000],
+        ['2026-08-10', -4000],
+      ] as const) {
+        a.addTransaction({ account: 'card', date, amount });
+      }
+    });
+
+    const res = (
+      await upload(
+        h.app,
+        statementBytes(CARD_STATEMENT, { Author: 'Canal Financiero', Company: 'IENet' }),
+        'card.xls',
+      )
+    ).json() as { uploaded: { status: string }[] };
+    expect(res.uploaded[0]!.status).toBe('matched');
+
+    const identities = (await h.app.inject({ url: '/api/identities' })).json<{
+      identities: { kind: string; value: string; origin: string; accountId: string }[];
+    }>().identities;
+
+    const pan = identities.find((i) => i.kind === 'pan');
+    expect(pan?.value).toBe('4111111111111111');
+    expect(pan?.origin).toBe('learned');
+    expect(pan?.accountId).toBe('card');
   });
 
   it('records a parse failure with a trace instead of throwing', async () => {

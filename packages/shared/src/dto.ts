@@ -124,6 +124,12 @@ export const sourceFileSchema = z.object({
   matchedCount: z.number().int(),
   newCount: z.number().int(),
   ambiguousCount: z.number().int(),
+  /**
+   * Rows a send would actually put on the wire. Not the same as newCount:
+   * matched rows are pushed too, on purpose, so Actual stamps our imported_id
+   * on them and the match becomes permanent.
+   */
+  pendingCount: z.number().int(),
   balanceChainOk: z.boolean().nullable(),
   accountId: z.string().nullable(),
   accountName: z.string().nullable(),

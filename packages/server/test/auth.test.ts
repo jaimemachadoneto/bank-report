@@ -67,9 +67,15 @@ describe('password hashing', () => {
   }, 30_000);
 
   it('records its own parameters, so they can change later', () => {
-    const [scheme, n, r, p] = passwordHash.split('$');
+    const [scheme, n, r, p] = passwordHash.split('.');
     expect(scheme).toBe('scrypt');
     expect([n, r, p]).toEqual(['65536', '8', '1']);
+  });
+
+  it('survives being sourced from an env file', () => {
+    // '$' would be expanded by the shell — `$65536` becomes nothing — silently
+    // mangling the hash into one that can never match.
+    expect(passwordHash).not.toContain('$');
   });
 
   it('returns false rather than throwing on a corrupted hash', async () => {
@@ -77,12 +83,14 @@ describe('password hashing', () => {
     for (const broken of [
       '',
       'not-a-hash',
-      'scrypt$65536$8$1$onlyfivefields',
-      'bcrypt$65536$8$1$c2FsdA==$aGFzaA==',
-      'scrypt$abc$8$1$c2FsdA==$aGFzaA==',
-      'scrypt$65536$8$1$$',
+      'scrypt.65536.8.1.onlyfivefields',
+      'bcrypt.65536.8.1.c2FsdA==.aGFzaA==',
+      'scrypt.abc.8.1.c2FsdA==.aGFzaA==',
+      'scrypt.65536.8.1..',
       // Parameters that would make scrypt itself throw on maxmem.
-      'scrypt$1073741824$8$1$c2FsdA==$aGFzaA==',
+      'scrypt.1073741824.8.1.c2FsdA==.aGFzaA==',
+      // The old '$'-separated format, which no longer parses.
+      'scrypt$65536$8$1$c2FsdA==$aGFzaA==',
     ]) {
       expect(await verifyPassword(PASSWORD, broken), broken).toBe(false);
     }

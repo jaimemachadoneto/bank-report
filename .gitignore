@@ -1,7 +1,11 @@
-/input/
-/data/
-/.data/
-/blobs/
+# Unanchored on purpose. In development the server's cwd is packages/server, so
+# DATA_DIR=./.data resolves to packages/server/.data — which an anchored /.data/
+# does not cover, leaving a full copy of the real Actual budget one `git add -A`
+# away from being committed.
+input/
+data/
+.data/
+blobs/
 node_modules/
 .devenv/
 .direnv/

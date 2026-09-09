@@ -73,7 +73,11 @@ export function canPush(file: SourceFile): boolean {
   return (
     PUSHABLE.includes(file.status) &&
     file.accountId !== null &&
-    blockingDiagnostics(file).length === 0
+    blockingDiagnostics(file).length === 0 &&
+    // What a send would actually put on the wire, which is not the same as the
+    // count of new rows: matched rows are sent too, so Actual stamps our
+    // imported_id on them.
+    file.pendingCount > 0
   );
 }
 

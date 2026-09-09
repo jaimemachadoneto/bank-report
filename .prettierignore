@@ -4,6 +4,12 @@ coverage
 pnpm-lock.yaml
 packages/server/test/fixtures
 
+# Local state, including the downloaded Actual budget. Never ours to reformat,
+# and never anything we want a tool walking into.
+.data
+data
+blobs
+
 # Vendored from baseProject and machine-local state: not ours to reformat.
 .claude
 .devenv

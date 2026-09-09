@@ -303,6 +303,48 @@ describe('pushing to Actual', () => {
     });
   });
 
+  it('does not walk a sent file back to "ready to send" when re-checked', async () => {
+    await pushOnce();
+    expect(
+      (await h.app.inject({ url: `/api/files/${fileId}` })).json<{ file: { status: string } }>()
+        .file.status,
+    ).toBe('consolidated');
+
+    // "Check again" re-runs matching, which used to end in a hardcoded
+    // 'matched' — showing "ready to send" on a file with nothing left to send.
+    const rechecked = await h.app.inject({ method: 'POST', url: `/api/files/${fileId}/recheck` });
+
+    expect(rechecked.json<{ file: { status: string } }>().file.status).toBe('consolidated');
+  });
+
+  it('counts what a send would actually put on the wire', async () => {
+    // Put one of the four rows in Actual already, so 'new' and 'to send' differ.
+    h.actual.addTransaction({
+      account: 'checking',
+      date: '2026-08-17',
+      amount: 161740,
+      payeeName: 'NOMINA ACME',
+      importedPayee: 'NOMINA ACME',
+    });
+    await h.app.inject({ method: 'POST', url: `/api/files/${fileId}/recheck` });
+
+    const before = (await h.app.inject({ url: `/api/files/${fileId}` })).json<{
+      file: { pendingCount: number; newCount: number; matchedCount: number };
+    }>().file;
+
+    // Every row is sent, not only the new ones: a matched row is pushed so
+    // Actual stamps our imported_id on it and the match becomes permanent.
+    expect(before.matchedCount).toBe(1);
+    expect(before.newCount).toBe(3);
+    expect(before.pendingCount).toBe(4);
+
+    await pushOnce();
+    const after = (await h.app.inject({ url: `/api/files/${fileId}` })).json<{
+      file: { pendingCount: number };
+    }>().file;
+    expect(after.pendingCount).toBe(0);
+  });
+
   describe('the audit ledger', () => {
     it('records the exact payload of every batch before the call', async () => {
       await pushOnce();

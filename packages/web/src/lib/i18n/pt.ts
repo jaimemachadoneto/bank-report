@@ -57,6 +57,32 @@ export const pt: Messages = {
     hide: 'Ocultar',
   },
 
+  row: {
+    skip: 'Ignorar',
+    include: 'Incluir',
+    excluded: 'Não será enviado',
+    skipTitle: (payee: string) => `Deixar "${payee}" fora do envio`,
+    includeTitle: (payee: string) => `Enviar "${payee}" afinal`,
+  },
+
+  transfers: {
+    title: 'Possíveis transferências',
+    intro:
+      'Parecem movimentos entre duas das suas próprias contas. O Actual regista-os como dois movimentos separados a não ser que os torne numa transferência.',
+    toAccount: (account: string) => `para ${account}`,
+    pairedWith: (amount: string, filename: string, date: string) =>
+      `Emparelhado com ${amount} em ${filename} de ${date}.`,
+    waiting: (account: string) =>
+      `O extrato de ${account} ainda não foi carregado. Este movimento é enviado na mesma: nada fica retido.`,
+    beyondWindow: (days: number) =>
+      `Há ${days} dias entre os dois, mais do que os 7 que o Actual verifica, por isso enviar ambos criaria dois movimentos em vez de um.`,
+    ruleTitle: 'Para o tornar numa transferência, adicione esta regra no Actual',
+    ruleCondition: (token: string) => `Se o beneficiário importado contiver "${token}"`,
+    ruleAction: (account: string) => `então definir beneficiário ${account}`,
+    ruleWhy:
+      'A regra corre em cada importação a partir daí, por isso isto passa a ser uma transferência real e continua a sê-lo.',
+  },
+
   table: {
     caption: 'Movimentos do extrato',
     date: 'Data',

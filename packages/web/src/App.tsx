@@ -9,6 +9,7 @@ import { NeedsAccountPanel } from './components/NeedsAccountPanel.js';
 import { PushPanel } from './components/PushPanel.js';
 import { StatementRow } from './components/StatementRow.js';
 import { TransactionList } from './components/TransactionList.js';
+import { TransferNotes } from './components/TransferNotes.js';
 import {
   Button,
   Metric,
@@ -252,6 +253,17 @@ function FileDetail({
   });
   const verify = useMutation({ mutationFn: () => api.reconcile(id), onSuccess: invalidate });
 
+  // Excluding a row is the one per-row decision that changes what is sent, so it
+  // clears the preview too: a stale add/merge count would be a lie.
+  const setInclude = useMutation({
+    mutationFn: ({ transactionId, include }: { transactionId: number; include: boolean }) =>
+      api.setInclude(transactionId, include),
+    onSuccess: () => {
+      preview.reset();
+      invalidate();
+    },
+  });
+
   if (detail.isLoading || !detail.data) {
     return (
       <div className="space-y-4">
@@ -262,7 +274,7 @@ function FileDetail({
     );
   }
 
-  const { file, transactions, discarded, matchCandidates } = detail.data;
+  const { file, transactions, discarded, matchCandidates, transfers } = detail.data;
   const status = statusView(file.status, t);
   const blocking = file.diagnostics.filter((d) => d.blocksPush);
   const notes = file.diagnostics.filter((d) => !d.blocksPush);
@@ -322,18 +334,18 @@ function FileDetail({
           <div className="mt-6 flex flex-wrap gap-2">
             <Button
               variant="primary"
-              disabled={!canPush(file) || file.newCount === 0 || preview.isPending}
+              disabled={!canPush(file) || preview.isPending}
               onClick={() => preview.mutate()}
               title={
                 blocking.length > 0
                   ? t.file.blockedByWarning
-                  : file.newCount === 0
+                  : file.pendingCount === 0
                     ? t.file.nothingNew
                     : undefined
               }
             >
               {preview.isPending && <Spinner />}
-              {preview.isPending ? t.push.preparing : t.file.send(file.newCount)}
+              {preview.isPending ? t.push.preparing : t.file.send(file.pendingCount)}
             </Button>
             <Button onClick={() => recheck.mutate()} disabled={recheck.isPending}>
               {recheck.isPending && <Spinner />}
@@ -404,9 +416,21 @@ function FileDetail({
       {transactions.length > 0 && (
         // The table headers name the content, so no section heading above them.
         <section>
-          <TransactionList rows={transactions} candidates={matchCandidates} showStatus={compared} />
+          <TransactionList
+            rows={transactions}
+            candidates={matchCandidates}
+            showStatus={compared}
+            onToggleInclude={
+              compared
+                ? (row) => setInclude.mutate({ transactionId: row.id, include: !row.include })
+                : undefined
+            }
+            busyRowId={setInclude.isPending ? setInclude.variables.transactionId : null}
+          />
         </section>
       )}
+
+      <TransferNotes transfers={transfers ?? []} rows={transactions} />
 
       {notes.length > 0 && (
         <section>

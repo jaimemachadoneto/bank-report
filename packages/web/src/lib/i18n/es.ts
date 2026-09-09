@@ -57,6 +57,32 @@ export const es: Messages = {
     hide: 'Ocultar',
   },
 
+  row: {
+    skip: 'Omitir',
+    include: 'Incluir',
+    excluded: 'No se enviará',
+    skipTitle: (payee: string) => `Dejar "${payee}" fuera del envío`,
+    includeTitle: (payee: string) => `Enviar "${payee}" después de todo`,
+  },
+
+  transfers: {
+    title: 'Posibles traspasos',
+    intro:
+      'Parecen movimientos entre dos de tus propias cuentas. Actual los registra como dos movimientos separados salvo que los conviertas en un traspaso.',
+    toAccount: (account: string) => `a ${account}`,
+    pairedWith: (amount: string, filename: string, date: string) =>
+      `Emparejado con ${amount} en ${filename} del ${date}.`,
+    waiting: (account: string) =>
+      `El extracto de ${account} aún no se ha subido. Este movimiento se envía igualmente: no se retiene nada.`,
+    beyondWindow: (days: number) =>
+      `Hay ${days} días entre ambos, más de los 7 que Actual comprueba, así que enviar los dos crearía dos movimientos en lugar de uno.`,
+    ruleTitle: 'Para convertirlo en traspaso, añade esta regla en Actual',
+    ruleCondition: (token: string) => `Si el beneficiario importado contiene "${token}"`,
+    ruleAction: (account: string) => `entonces asignar beneficiario ${account}`,
+    ruleWhy:
+      'La regla se aplica en cada importación a partir de entonces, así que esto pasa a ser un traspaso real y lo sigue siendo.',
+  },
+
   table: {
     caption: 'Movimientos del extracto',
     date: 'Fecha',

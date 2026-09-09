@@ -23,6 +23,8 @@ import {
 } from './auth/session.js';
 import { authEnabled, type Config } from './config.js';
 import type { Repository } from './db/repository.js';
+import { addDays, toIsoDate } from '@bank-report/shared';
+import { DEFAULT_TRANSFER_CONFIG, detectTransfers } from './domain/transfers.js';
 import type { Pipeline } from './services/pipeline.js';
 import { PushRefusedError, type PushService } from './services/push.js';
 
@@ -108,11 +110,13 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     const id = Number((req.params as { id: string }).id);
     const file = deps.repo.getFile(id);
     if (!file) return reply.code(404).send({ error: 'not found' });
+    const transactions = deps.repo.getTransactions(id);
     return {
       file,
-      transactions: deps.repo.getTransactions(id),
+      transactions,
       discarded: deps.repo.getDiscarded(id),
       matchCandidates: deps.repo.getMatchCandidates(id),
+      transfers: findTransfers(deps, file.accountId, id, transactions),
     };
   });
 
@@ -308,6 +312,38 @@ function addApiGuard(app: FastifyInstance, deps: AppDeps, sessionOptions: Sessio
     }
 
     refreshSession(reply, session, sessionOptions);
+  });
+}
+
+/**
+ * Computed per request rather than stored: the answer changes the moment the
+ * other side's statement is uploaded, and a stale "no counterpart yet" would be
+ * worse than none.
+ */
+function findTransfers(
+  deps: AppDeps,
+  accountId: string | null,
+  fileId: number,
+  transactions: readonly {
+    id: number;
+    postDate: string;
+    amountCents: number;
+    conceptRaw: string;
+  }[],
+) {
+  if (!accountId || transactions.length === 0) return [];
+
+  const dates = transactions.map((t) => t.postDate).sort();
+  const window = {
+    from: addDays(toIsoDate(dates[0]!), -DEFAULT_TRANSFER_CONFIG.toleranceDays),
+    to: addDays(toIsoDate(dates[dates.length - 1]!), DEFAULT_TRANSFER_CONFIG.toleranceDays),
+  };
+
+  return detectTransfers({
+    accountId,
+    rows: transactions,
+    identities: deps.repo.listIdentitiesWithNames(),
+    counterparts: deps.repo.transferCounterparts(fileId, window.from, window.to),
   });
 }
 

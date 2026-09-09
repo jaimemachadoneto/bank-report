@@ -62,6 +62,32 @@ export const en = {
     hide: 'Hide',
   },
 
+  row: {
+    skip: 'Skip',
+    include: 'Include',
+    excluded: "Won't be sent",
+    skipTitle: (payee: string) => `Leave "${payee}" out of the send`,
+    includeTitle: (payee: string) => `Send "${payee}" after all`,
+  },
+
+  transfers: {
+    title: 'Possible transfers',
+    intro:
+      'These look like movements between two of your own accounts. Actual records them as two separate transactions unless you turn them into a transfer.',
+    toAccount: (account: string) => `to ${account}`,
+    pairedWith: (amount: string, filename: string, date: string) =>
+      `Paired with ${amount} in ${filename} on ${date}.`,
+    waiting: (account: string) =>
+      `The statement for ${account} has not been uploaded yet. This one is still sent as normal — nothing is held back.`,
+    beyondWindow: (days: number) =>
+      `These are ${days} days apart, more than the 7 days Actual looks across, so sending both would create two transactions rather than one.`,
+    ruleTitle: 'To make it a transfer, add this rule in Actual',
+    ruleCondition: (token: string) => `If imported payee contains "${token}"`,
+    ruleAction: (account: string) => `then set payee to ${account}`,
+    ruleWhy:
+      'The rule runs on every import from then on, so this becomes a real transfer automatically and stays one.',
+  },
+
   table: {
     caption: 'Statement transactions',
     date: 'Date',
