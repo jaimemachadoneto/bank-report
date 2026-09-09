@@ -20,12 +20,26 @@ export interface MatchCandidate {
   chosen?: boolean;
 }
 
+/** A movement between two of the user's own accounts, as the server sees it. */
+export interface DetectedTransfer {
+  rowId: number;
+  counterpartAccountId: string;
+  counterpartAccountName: string;
+  token: string;
+  counterpartRowId: number | null;
+  counterpartFilename: string | null;
+  counterpartDate: string | null;
+  deltaDays: number | null;
+  beyondMergeWindow: boolean;
+}
+
 export interface FileDetail {
   file: SourceFile;
   transactions: (TransactionRow & { id: number })[];
   discarded: { sheetRow: number; reason: string; raw: unknown[] }[];
   /** Keyed by transaction id, best candidate first. */
   matchCandidates: Record<number, MatchCandidate[]>;
+  transfers: DetectedTransfer[];
 }
 
 export interface AccountSummary {

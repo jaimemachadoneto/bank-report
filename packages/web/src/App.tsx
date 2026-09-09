@@ -9,6 +9,7 @@ import { NeedsAccountPanel } from './components/NeedsAccountPanel.js';
 import { PushPanel } from './components/PushPanel.js';
 import { StatementRow } from './components/StatementRow.js';
 import { TransactionList } from './components/TransactionList.js';
+import { TransferNotes } from './components/TransferNotes.js';
 import {
   Button,
   Metric,
@@ -273,7 +274,7 @@ function FileDetail({
     );
   }
 
-  const { file, transactions, discarded, matchCandidates } = detail.data;
+  const { file, transactions, discarded, matchCandidates, transfers } = detail.data;
   const status = statusView(file.status, t);
   const blocking = file.diagnostics.filter((d) => d.blocksPush);
   const notes = file.diagnostics.filter((d) => !d.blocksPush);
@@ -428,6 +429,8 @@ function FileDetail({
           />
         </section>
       )}
+
+      <TransferNotes transfers={transfers ?? []} rows={transactions} />
 
       {notes.length > 0 && (
         <section>
