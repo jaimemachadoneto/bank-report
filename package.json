@@ -1,0 +1,32 @@
+{
+  "name": "bank-report",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "packageManager": "pnpm@11.21.0",
+  "scripts": {
+    "format": "prettier --write . && eslint . --fix",
+    "lint": "prettier --check . && eslint . && pnpm -r typecheck && pnpm check:no-pii",
+    "test": "vitest run",
+    "build": "pnpm -r build",
+    "dev": "concurrently -k -n server,web -c cyan,magenta \"pnpm --filter @bank-report/server dev\" \"pnpm --filter @bank-report/web dev\"",
+    "check:no-pii": "tsx tools/check-no-pii.ts",
+    "fixtures:bless": "vitest run --update"
+  },
+  "devDependencies": {
+    "@eslint/js": "^9.18.0",
+    "@types/node": "^22.10.5",
+    "concurrently": "^9.1.2",
+    "eslint": "^9.18.0",
+    "eslint-config-prettier": "^10.0.1",
+    "playwright": "^1.63.0",
+    "prettier": "^3.4.2",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3",
+    "typescript-eslint": "^8.20.0",
+    "vitest": "^2.1.8"
+  }
+}

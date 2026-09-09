@@ -1,0 +1,169 @@
+import type { TransactionRow } from '@bank-report/shared';
+import type { MatchCandidate } from '../lib/api.js';
+import { explainMatch } from '../lib/explain.js';
+import { formatCents, formatDate, formatDateShort } from '../lib/format.js';
+import { useI18n } from '../lib/i18n/index.js';
+import { matchStateView } from '../lib/status.js';
+import { Explain } from './Explain.js';
+import { Status } from './primitives.js';
+
+type Row = TransactionRow & { id: number };
+type Candidates = Record<number, MatchCandidate[]>;
+
+export function TransactionList({
+  rows,
+  candidates = {},
+  showStatus = true,
+}: {
+  rows: Row[];
+  candidates?: Candidates;
+  /** Before an account is resolved nothing has been compared, so the column
+   *  would repeat "sin comprobar" on every row and mean nothing. */
+  showStatus?: boolean;
+}) {
+  const { t } = useI18n();
+
+  if (rows.length === 0) {
+    return (
+      <p className="py-12 text-center text-sm text-fg-muted">Este archivo no tiene movimientos.</p>
+    );
+  }
+
+  return (
+    <>
+      {/* Below sm the table becomes a two-line list rather than scrolling five
+          financial columns sideways. */}
+      <ul className="divide-y divide-line sm:hidden">
+        {rows.map((row) => (
+          <li key={row.id} className="py-3">
+            <div className="flex items-baseline justify-between gap-3">
+              <span className="truncate font-medium text-fg">
+                {row.payeeName || row.conceptRaw}
+              </span>
+              <Amount cents={row.amountCents} locale={t.locale} />
+            </div>
+            <div className="mt-1 flex items-center gap-2 text-xs text-fg-subtle">
+              <span className="tnum">{formatDate(row.postDate, t.locale)}</span>
+              {showStatus && <MatchIndicator row={row} candidates={candidates[row.id] ?? []} />}
+            </div>
+          </li>
+        ))}
+      </ul>
+
+      <div className="hidden sm:block">
+        <table className="w-full border-collapse text-sm">
+          <caption className="sr-only">{t.table.caption}</caption>
+          <thead>
+            <tr className="border-b border-line">
+              <Th className="w-16">{t.table.date}</Th>
+              <Th>{t.table.concept}</Th>
+              <Th className="w-28 text-right">{t.table.amount}</Th>
+              <Th className="hidden w-28 pl-6 text-right lg:table-cell">{t.table.balance}</Th>
+              {showStatus && <Th className="w-32 pl-8 text-right">{t.table.status}</Th>}
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((row) => (
+              <tr
+                key={row.id}
+                className="border-b border-line/70 transition-colors last:border-0 hover:bg-raised/60"
+              >
+                <td className="tnum py-2.5 pr-3 align-baseline text-fg-muted">
+                  {formatDateShort(row.postDate, t.locale)}
+                </td>
+                <td className="py-2.5 pr-3 align-baseline">
+                  <div className="truncate font-medium text-fg">
+                    {row.payeeName || row.conceptRaw}
+                  </div>
+                  {row.payeeName !== row.conceptRaw && (
+                    <div className="truncate text-xs text-fg-subtle">{row.conceptRaw}</div>
+                  )}
+                </td>
+                <td className="py-2.5 pr-3 text-right align-baseline">
+                  <Amount cents={row.amountCents} locale={t.locale} />
+                </td>
+                <td className="tnum hidden py-2.5 pl-6 text-right align-baseline text-fg-subtle lg:table-cell">
+                  {row.balanceCents === null ? '—' : formatCents(row.balanceCents, t.locale)}
+                </td>
+                {showStatus && (
+                  <td className="py-2.5 pl-8 text-right align-baseline">
+                    <MatchIndicator row={row} candidates={candidates[row.id] ?? []} />
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </>
+  );
+}
+
+function Th({ children, className = '' }: { children: React.ReactNode; className?: string }) {
+  return (
+    <th
+      scope="col"
+      className={`pb-2 text-left text-2xs font-medium uppercase tracking-[0.07em] text-fg-subtle ${className}`}
+    >
+      {children}
+    </th>
+  );
+}
+
+/**
+ * Money is neutral by default; a bank statement is mostly debits and colouring
+ * them all red says nothing. Only credits are tinted, because they are the
+ * genuinely notable direction.
+ */
+function Amount({ cents, locale }: { cents: number; locale: string }) {
+  return (
+    <span className={`tnum font-medium ${cents > 0 ? 'text-success' : 'text-fg'}`}>
+      {formatCents(cents, locale)}
+    </span>
+  );
+}
+
+function MatchIndicator({ row, candidates }: { row: Row; candidates: MatchCandidate[] }) {
+  const { t } = useI18n();
+  const view = matchStateView(row.matchState, t);
+  const explanation = explainMatch(row.matchState, row.matchScore, candidates, t);
+
+  return (
+    <Explain
+      title={explanation.title}
+      label={
+        view.exceptional ? (
+          <Status tone={view.tone}>{view.label}</Status>
+        ) : (
+          // The unremarkable majority: a quiet word, no dot, no pill.
+          <span className="whitespace-nowrap text-fg-subtle">{view.label}</span>
+        )
+      }
+    >
+      {explanation.lines.map((line, i) => (
+        <p key={i}>{line}</p>
+      ))}
+
+      {explanation.candidates.length > 0 && (
+        <div className="mt-2.5 border-t border-line pt-2.5">
+          <p className="mb-1.5 font-medium text-fg">Comparado con lo que hay en Actual</p>
+          <ul className="space-y-1">
+            {explanation.candidates.slice(0, 3).map((c) => (
+              <li key={c.actualTxnId} className="flex items-baseline gap-2">
+                <span className="tnum shrink-0 text-fg-subtle">
+                  {formatDateShort(c.actualDate, t.locale)}
+                </span>
+                <span className="min-w-0 flex-1 truncate">
+                  {c.actualPayee ?? t.table.noConcept}
+                </span>
+                <span className="tnum shrink-0 font-medium text-fg">
+                  {Math.round(c.score * 100)}%
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </Explain>
+  );
+}

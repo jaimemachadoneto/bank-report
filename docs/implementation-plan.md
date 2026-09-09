@@ -15,7 +15,7 @@ Three things make this more than a CSV importer:
 
 1. **The files do not agree on a format.** One is an account statement carrying its own
    IBAN, one is an account statement with no account identifier at all, and one is a
-   *credit card* movement listing.
+   _credit card_ movement listing.
 2. **Account identification has to be inferred** from overlap with what is already in
    Actual — the user's explicit requirement — and a file whose account cannot be
    determined must stop and wait, not guess.
@@ -24,27 +24,26 @@ Three things make this more than a CSV importer:
 
 ## Decisions already made by the user
 
-| Question | Answer |
-| --- | --- |
-| Stack | Full-stack TypeScript: Vite + React + Tailwind + Framer Motion; Fastify + SQLite; SheetJS; official `@actual-app/api` |
-| Actual Budget | Self-hosted actual-server **in the same cluster**, reached over cluster DNS |
-| OneDrive | Real Microsoft Graph OAuth integration |
-| Hosting | Kubernetes; **the user's GitOps repo owns the rollout** |
-| This repo ships | Dockerfile + GitHub Actions publishing to GHCR, a documented deployment contract, reference manifests to copy |
-| App auth | Single password from a Secret + signed httpOnly cookie session |
+| Question        | Answer                                                                                                                |
+| --------------- | --------------------------------------------------------------------------------------------------------------------- |
+| Stack           | Full-stack TypeScript: Vite + React + Tailwind + Framer Motion; Fastify + SQLite; SheetJS; official `@actual-app/api` |
+| Actual Budget   | Self-hosted actual-server **in the same cluster**, reached over cluster DNS                                           |
+| OneDrive        | Real Microsoft Graph OAuth integration                                                                                |
+| Hosting         | Kubernetes; **the user's GitOps repo owns the rollout**                                                               |
+| This repo ships | Dockerfile + GitHub Actions publishing to GHCR, a documented deployment contract, reference manifests to copy         |
+| App auth        | Single password from a Secret + signed httpOnly cookie session                                                        |
 
 ---
 
 ## Step 0 — protect the sample data before writing any code
 
-`git status` shows `input/` **untracked and not ignored**, and the repo has no commits, so
-nothing has leaked yet. A byte-level read of those three files found: a live IBAN
-(`ES9121000418450200051332`), three card numbers, loan reference numbers, salary amounts and
-running balances, the user's employers, and **the names of two other people**. This is
-personal financial data about more than one person.
+A byte-level read of those three files found: a live IBAN, two card numbers, loan reference
+numbers, salary amounts and running balances, and the user's employers. This is personal
+financial data. None of it has ever been committed — `input/` was untracked, and the only
+commit contains this document with placeholder identifiers throughout.
 
-1. **Move `input/` out of the repository** — e.g. `~/bank-repost-samples/` — and point the
-   app at it with a `SAMPLE_DIR` env var. A directory outside the repo cannot be committed
+1. **Move `input/` out of the repository** — done: they now live in `~/bank-report-samples/`,
+   pointed at by the `SAMPLE_DIR` env var. A directory outside the repo cannot be committed
    by a stray `git add -A`, an IDE action, or a future `.gitignore` edit. Strictly stronger
    than ignoring it.
 2. Tracked `.gitignore`: `/input/`, `/data/`, `/blobs/`, `*.xls`, `*.xlsx`, `*.csv`, `.env*`,
@@ -58,11 +57,11 @@ personal financial data about more than one person.
 5. Copy this plan to **`docs/implementation-plan.md`** so it is versioned with the code, and
    include it in the first commit.
 
-> Note: this document quotes real values from the sample files — the IBAN, the card PAN, and
-> a few concepts — as the evidence behind the parser and detection design. Before committing
-> it, either redact those to the allow-listed test values (`ES9121000418450200051332` and a
-> Luhn-valid stand-in PAN) or add `docs/implementation-plan.md` to the `check:no-pii`
-> allowlist. Redacting is better: the design arguments survive it intact.
+> Note: the identifiers in this document are **already redacted placeholders**, not values from
+> the sample files. `ES9121000418450200051332` is the standard Spanish example IBAN and
+> `4111111111111111` is the standard test Visa PAN; both are allow-listed in `check:no-pii`.
+> The real IBAN, PANs and employer names live only in the raw `.xls` files, which are kept
+> outside the repository (see Step 0). Keep it that way when editing this document.
 
 ---
 
@@ -81,7 +80,7 @@ Checked against upstream source and a stdlib OLE2/BIFF8 dump of the real files, 
   `sync()`, `shutdown()`.
 - **`dryRun: true` is a genuine side-effect-free preview** — it maps to `isPreview`, which
   skips both `createNewPayees` and `batchUpdateTransactions`. This one flag powers the
-  per-row check marks *and* the pre-push truthfulness check.
+  per-row check marks _and_ the pre-push truthfulness check.
 - `addTransactions` explicitly does not dedupe and skips the rules engine → never used.
 - **The reconcile algorithm, read from `loot-core/src/server/accounts/sync.ts`:** pass 1 is
   exact (`imported_id`, account); pass 2 is fuzzy — same account, **amount exactly equal**,
@@ -93,7 +92,7 @@ Checked against upstream source and a stdlib OLE2/BIFF8 dump of the real files, 
 - **`strictIdChecking` defaults true and is not exposed through the API.** It adds
   `AND (imported_id IS NULL OR ? IS NULL)`, so **if both our row and the existing row carry
   an `imported_id`, no fuzzy match happens.** If the target account is also fed by
-  GoCardless/SimpleFIN, Actual will *not* dedupe ours against those. Our matcher must be the
+  GoCardless/SimpleFIN, Actual will _not_ dedupe ours against those. Our matcher must be the
   gate; Actual's dedup is a backstop. (Open question 4.)
 - The API is a **process-global singleton** built for one-shot scripts. Concurrent use will
   corrupt the local budget cache. All access goes through one serializing gateway, and this
@@ -107,24 +106,24 @@ All three: BIFF8, single sheet, **`DATEMODE=0` → 1900 epoch**, **dates are TEX
 strings — that appears only in `Unknown-2`'s header block). Every file contains a day
 component > 12, so `dmy` self-proves.
 
-| | `Unknown-2.xls` | `movimientos-3.xls` | `movimientos-4.xls` |
-| --- | --- | --- | --- |
-| Sheet | `Movimientos` | `Listado` | `Listado` |
-| OLE author | *none* | `Canal Financiero` (+ `Company: IENet`) | `Canal Financiero` |
-| Kind | account | account | **card** |
-| Title cell | — | `A5` = `Movimientos de cuenta` | `A5` = `Información de movimientos de tarjetas` |
-| Header row (0-based) | **7** | **6** | **6** |
-| Data rows | 8–39 (32), **descending** | 8–27 (20), ascending | 8–27 (20), ascending |
-| Columns | booked=1(B) value=2(C) concept=3(D) amount=8(I) balance=9(J) | booked=0 concept=1 value=2 amount=3 balance=4 | booked=0 concept=1 value=2 amount=3, **no balance** |
-| Identity | `Cuenta: ES9121000418450200051332` at `C4` | **none at all** | self-PAN `4111111111111111` in a concept |
-| Balance chain | **0 mismatches / 31 links** | **0 mismatches / 19 links** | n/a |
+|                      | `Unknown-2.xls`                                              | `movimientos-3.xls`                           | `movimientos-4.xls`                                 |
+| -------------------- | ------------------------------------------------------------ | --------------------------------------------- | --------------------------------------------------- |
+| Sheet                | `Movimientos`                                                | `Listado`                                     | `Listado`                                           |
+| OLE author           | _none_                                                       | `Canal Financiero` (+ `Company: IENet`)       | `Canal Financiero`                                  |
+| Kind                 | account                                                      | account                                       | **card**                                            |
+| Title cell           | —                                                            | `A5` = `Movimientos de cuenta`                | `A5` = `Información de movimientos de tarjetas`     |
+| Header row (0-based) | **7**                                                        | **6**                                         | **6**                                               |
+| Data rows            | 8–39 (32), **descending**                                    | 8–27 (20), ascending                          | 8–27 (20), ascending                                |
+| Columns              | booked=1(B) value=2(C) concept=3(D) amount=8(I) balance=9(J) | booked=0 concept=1 value=2 amount=3 balance=4 | booked=0 concept=1 value=2 amount=3, **no balance** |
+| Identity             | `Cuenta: ES9121000418450200051332` at `C4`                   | **none at all**                               | self-PAN `4111111111111111` in a concept            |
+| Balance chain        | **0 mismatches / 31 links**                                  | **0 mismatches / 19 links**                   | n/a                                                 |
 
 Details that will bite an implementation that does not know them:
 
 - **`Unknown-2`'s concept is a per-row `D:H` merge** (33 merges), which is why columns 4–7
   read empty. And the header block is merged such that `Fecha desde:` at `B5` has its value
-  at **`D5`**, two columns over — so a label/value scanner must take *the next non-empty
-  cell in the row*, never `col+1`.
+  at **`D5`**, two columns over — so a label/value scanner must take _the next non-empty
+  cell in the row_, never `col+1`.
 - **`movimientos-3/4` have a blank row between the header and the data** (row 7). Skip up to
   three leading blanks; do not stop at the first one.
 - **Phantom rows.** `movimientos-3` declares `DIMENSIONS` rows 3–1999 with 1976 `MULBLANK`
@@ -132,7 +131,7 @@ Details that will bite an implementation that does not know them:
   `!ref` from `DIMENSIONS`, so `sheet_to_json` hands back ~1997 arrays. **Do not trust
   `!ref`** — recompute the used range from non-empty cells. This is the easiest way to ship
   a parser that "works" while producing 1 977 junk rows.
-- **`filaInicio` / `columnaImporte` / `tituloImporte` are *not* Excel defined names.** There
+- **`filaInicio` / `columnaImporte` / `tituloImporte` are _not_ Excel defined names.** There
   are zero `NAME` records; they are unreferenced leftovers in the shared string table, which
   SheetJS does not even expose. Locate the table by header matching, never by these.
 - `movimientos-3` pads concepts to a fixed 32 chars, and the bank itself has lossily mangled
@@ -147,16 +146,16 @@ Details that will bite an implementation that does not know them:
 
 **(a) `movimientos-3` and `movimientos-4` are the two sides of the same transfers.**
 
-| Date | account file | card file |
-| --- | --- | --- |
+| Date     | account file                               | card file                                  |
+| -------- | ------------------------------------------ | ------------------------------------------ |
 | 18–19/08 | `TRASPASO A 4111111111111111` **−2800.00** | `ABONO EN TARJETA DE CREDITO` **+2800.00** |
-| 01/09 | `TARJ.CRDTO 4111111111111111` **−420.75** | `PAGO RECIBO 4111111111111111` **+420.75** |
+| 01/09    | `TARJ.CRDTO 4111111111111111` **−420.75**  | `PAGO RECIBO 4111111111111111` **+420.75** |
 
 Two consequences. First, **all amount matching must use signed cents, never absolute** —
 under absolute matching the card file scores hits against the checking account, a
 false-positive generator that grows with every transfer. Signed matching makes transfer
 pairs structurally incapable of colliding. Second, if the card statement is ever pushed into
-the *account* rather than a separate credit-card account, those amounts double-count. The UI
+the _account_ rather than a separate credit-card account, those amounts double-count. The UI
 must warn on exactly that. (Open question 5.)
 
 **(b) Two pairs of genuinely identical rows exist in the real data** — `07/08/2026`,
@@ -242,16 +241,16 @@ confined to one file.
 Three branded types, enforced at the boundary, because these are the values a bug corrupts:
 
 ```ts
-type IsoDate = string & { __iso: unique symbol };    // exactly 'YYYY-MM-DD', no time, no zone
-type Cents   = number & { __cents: unique symbol };  // signed minor units, never a float
-type Instant = string & { __instant: unique symbol };// UTC ISO-8601, audit timestamps only
+type IsoDate = string & { __iso: unique symbol }; // exactly 'YYYY-MM-DD', no time, no zone
+type Cents = number & { __cents: unique symbol }; // signed minor units, never a float
+type Instant = string & { __instant: unique symbol }; // UTC ISO-8601, audit timestamps only
 ```
 
 **The whole pipeline is timezone-free.** No `Date` object appears in a parsed row, in the DB,
 or in an Actual payload — enforced by `cellDates: false` on the SheetJS read and by a property
 test. With `cellDates: true`, SheetJS builds dates in local time and
 `d.toISOString().slice(0,10)` in Europe/Madrid shifts a midnight-local date back a day. Store
-`TEXT 'YYYY-MM-DD'` with a `GLOB` CHECK, so lexicographic order *is* chronological order and
+`TEXT 'YYYY-MM-DD'` with a `GLOB` CHECK, so lexicographic order _is_ chronological order and
 index range scans work directly. `TZ=Europe/Madrid` in the pod is belt and braces.
 
 Money never touches float arithmetic: `-108.11 * 100 === -10810.999999999998` in IEEE 754, so
@@ -266,13 +265,13 @@ everything downstream is pure and testable from JSON.
 
 ```ts
 interface StatementProfile {
-  readonly id: string;              // persisted; bump the suffix on behaviour change
+  readonly id: string; // persisted; bump the suffix on behaviour change
   readonly statementKind: 'account' | 'card';
   readonly dateOrder: 'dmy' | 'mdy' | 'ymd';
   readonly dateField: 'booked' | 'value';
   readonly signPolicy: 'signed' | 'debit_positive' | 'credit_positive';
-  readonly priority: number;        // specific 100+, generic fallback 0
-  detect(wb: RawWorkbook): ProfileMatch | null;   // cheap, pure, confidence 0..1 + reasons
+  readonly priority: number; // specific 100+, generic fallback 0
+  detect(wb: RawWorkbook): ProfileMatch | null; // cheap, pure, confidence 0..1 + reasons
   parse(wb: RawWorkbook, m: ProfileMatch, o: ParseOptions): ParsedStatement;
 }
 ```
@@ -284,7 +283,7 @@ header-label sequence. Plus **`generic-header-scan-v1`**, which scores every row
 (`fecha`/`f. operacion`/`date`; `importe`/`importe de la operacion`/`amount`;
 `debe`/`cargo`/`haber`/`abono`; `saldo`; …), requires a date role plus an amount-or-debit-or-
 credit role, and resolves `fecha valor` vs `fecha` **by label specificity, not position** —
-necessary because in `movimientos-3/4` `fecha valor` is the *third* column.
+necessary because in `movimientos-3/4` `fecha valor` is the _third_ column.
 
 The fallback **caps its confidence at 0.49** so it can never outrank a real profile, and always
 emits `GENERIC_PROFILE_USED` with `blocksPush: true` until the user confirms the column map
@@ -340,16 +339,16 @@ $DATA_DIR/backups/
 
 Tables:
 
-| Table | Purpose |
-| --- | --- |
-| `accounts` | mirror of Actual accounts — `official_name`, `external_id`, **`note`** (via `getNote`), `offbudget`, `closed`, `kind`, `currency`, `minor_unit`, `balance_current`, `missing_in_actual` |
-| `account_identities` | **strong** keys: `iban`, `iban_last6`, `pan`, `pan_last4`, `layout_signature` → account, with `weight`, `origin` (`user`/`learned`/`actual_metadata`), `confirmed_at`, `hit_count`. Unique on `(kind, value, account_id)` but **deliberately not on `(kind, value)`** — two accounts claiming one IBAN is a mistake to surface as ambiguity, not to crash on |
-| `account_hints` | **soft/statistical**: `profile_id`, `sheet_name`, `producer`, `concept_token`, `counterparty_pan`, `recurring_amount`, each with `positive`/`negative` counters |
-| `layout_overrides` | a user-confirmed column map keyed by `layout_signature` |
-| `source_files` | provenance (`content_hash` unique, `source`, `source_ref`, `source_etag`), parse results, `balance_chain_ok`, `row_set_hash`, `statement_key`, `supersedes_file_id`, account resolution + `account_candidates_json`, match metadata, `status`, `push_lease_until` |
-| `transactions` | staged rows: `sheet_row` (the audit trail back to the exact `.xls` row), both dates + `post_date`, `amount_cents`, `balance_cents`, `concept_raw`/`concept_norm`/`payee_name`, `dup_group_key`, `occurrence`, `fingerprint_core`, `fingerprint`, `imported_id`, `match_state`, `match_score`, `actual_txn_id`, `push_state`, `include`, `skip_reason` |
-| `push_runs` / `push_batches` | the audit ledger — request/preview/response JSON per batch |
-| `actual_snapshots` / `transaction_match_candidates` | what we matched against, and the evidence behind each decision |
+| Table                                               | Purpose                                                                                                                                                                                                                                                                                                                                                      |
+| --------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `accounts`                                          | mirror of Actual accounts — `official_name`, `external_id`, **`note`** (via `getNote`), `offbudget`, `closed`, `kind`, `currency`, `minor_unit`, `balance_current`, `missing_in_actual`                                                                                                                                                                      |
+| `account_identities`                                | **strong** keys: `iban`, `iban_last6`, `pan`, `pan_last4`, `layout_signature` → account, with `weight`, `origin` (`user`/`learned`/`actual_metadata`), `confirmed_at`, `hit_count`. Unique on `(kind, value, account_id)` but **deliberately not on `(kind, value)`** — two accounts claiming one IBAN is a mistake to surface as ambiguity, not to crash on |
+| `account_hints`                                     | **soft/statistical**: `profile_id`, `sheet_name`, `producer`, `concept_token`, `counterparty_pan`, `recurring_amount`, each with `positive`/`negative` counters                                                                                                                                                                                              |
+| `layout_overrides`                                  | a user-confirmed column map keyed by `layout_signature`                                                                                                                                                                                                                                                                                                      |
+| `source_files`                                      | provenance (`content_hash` unique, `source`, `source_ref`, `source_etag`), parse results, `balance_chain_ok`, `row_set_hash`, `statement_key`, `supersedes_file_id`, account resolution + `account_candidates_json`, match metadata, `status`, `push_lease_until`                                                                                            |
+| `transactions`                                      | staged rows: `sheet_row` (the audit trail back to the exact `.xls` row), both dates + `post_date`, `amount_cents`, `balance_cents`, `concept_raw`/`concept_norm`/`payee_name`, `dup_group_key`, `occurrence`, `fingerprint_core`, `fingerprint`, `imported_id`, `match_state`, `match_score`, `actual_txn_id`, `push_state`, `include`, `skip_reason`        |
+| `push_runs` / `push_batches`                        | the audit ledger — request/preview/response JSON per batch                                                                                                                                                                                                                                                                                                   |
+| `actual_snapshots` / `transaction_match_candidates` | what we matched against, and the evidence behind each decision                                                                                                                                                                                                                                                                                               |
 
 The one index worth naming: `uq_txn_pushed_fp` — a **partial unique index** on `fingerprint`
 `WHERE push_state = 'pushed'`. It is the database-level backstop that makes it impossible for
@@ -376,32 +375,32 @@ Without `occurrence`, the four real `OP.NET Orden Permanente −150.00` rows col
 and the app silently drops two genuine transactions. With it, they are distinct and stable.
 
 The failure mode to understand: **re-exporting the same period with one extra row inserted
-*before* a duplicate group shifts nothing** — `occurrence` partitions by the group key, not by
-absolute row position, so an unrelated insertion cannot renumber it. What *does* renumber is a
-row being added *inside* a duplicate group (a third identical €150 on the same day), which
+_before_ a duplicate group shifts nothing** — `occurrence` partitions by the group key, not by
+absolute row position, so an unrelated insertion cannot renumber it. What _does_ renumber is a
+row being added _inside_ a duplicate group (a third identical €150 on the same day), which
 makes the third row a new fingerprint — correct — and leaves the first two stable — also
 correct. Emit `DUPLICATE_ROW_GROUP` on every group larger than one so these are always visible.
 
 `account_id` is inside `fingerprint` even though Actual's lookup already scopes by account, so
-that a row pushed to the *wrong* account never counts as done for the right one. The cost is
+that a row pushed to the _wrong_ account never counts as done for the right one. The cost is
 that changing a file's account invalidates every `imported_id` — correct semantics, handled
 explicitly in the recovery flow.
 
 **Treat the recipe as a public API from the first push.** The `br1_` prefix is a scheme
 version: changing the recipe without migrating re-adds everything. If it must change, walk
 `transactions WHERE actual_txn_id IS NOT NULL` and `updateTransaction(id, {imported_id})`
-*before* any push under the new scheme.
+_before_ any push under the new scheme.
 
 ### Matching against Actual
 
 Four passes against the resolved account, cheapest first, all re-runnable:
 
-| Pass | Basis | Result |
-| --- | --- | --- |
-| 0 | our own DB: same `fingerprint` already `pushed` | `already_pushed`, score 1.0 |
-| 1 | exact `imported_id` in Actual (one AQL query per file) | `matched`, 1.0 |
-| 2 | exact **signed** cents, within ±3 days, fuzzy concept | scored |
-| 3 | no candidate | `unmatched`, weak candidates attached |
+| Pass | Basis                                                  | Result                                |
+| ---- | ------------------------------------------------------ | ------------------------------------- |
+| 0    | our own DB: same `fingerprint` already `pushed`        | `already_pushed`, score 1.0           |
+| 1    | exact `imported_id` in Actual (one AQL query per file) | `matched`, 1.0                        |
+| 2    | exact **signed** cents, within ±3 days, fuzzy concept  | scored                                |
+| 3    | no candidate                                           | `unmatched`, weak candidates attached |
 
 ```
 score        = 0.45 * dateScore + 0.55 * conceptScore
@@ -441,9 +440,9 @@ the matcher and the overlap scorer.
 
 ```ts
 await api.importTransactions(accountId, batch, {
-  defaultCleared: true,                   // statement rows are settled
-  reimportDeleted: false,                 // OVERRIDE: Actual's default is true
-  payeeNameNormalization: 'original',     // OVERRIDE: default title-cases our payees
+  defaultCleared: true, // statement rows are settled
+  reimportDeleted: false, // OVERRIDE: Actual's default is true
+  payeeNameNormalization: 'original', // OVERRIDE: default title-cases our payees
 });
 ```
 
@@ -517,8 +516,8 @@ deliberately making "3 hits and ≥30% recall" the minimum auto-accept.
 
 **The honest limitation, and why the user's second requirement is the load-bearing one.** A
 statement containing only transactions Actual has never seen has zero overlap against every
-account, and no scoring can fix that. Which is exactly why *"if the app cannot identify the
-account it should not process the file and wait for user input"* is the requirement that makes
+account, and no scoring can fix that. Which is exactly why _"if the app cannot identify the
+account it should not process the file and wait for user input"_ is the requirement that makes
 this work. Expected first-run outcomes: `Unknown-2.xls` resolves at step 1 **if** its IBAN is in
 the Actual account's name or note; `movimientos-3.xls` has no identifier at all and will most
 likely land in `needs_account`; `movimientos-4.xls` has a self-PAN, which alone scores 0.72 and
@@ -546,14 +545,14 @@ duplicate    parse_failed         needs_account ←─────────�
 
 Every transition is idempotent and re-runnable:
 
-| Stage | Key | Notes |
-| --- | --- | --- |
-| upload | `content_hash` unique | duplicate detected at insert |
-| onedrive poll | `(source, source_ref, source_etag)` unique | no re-download when unchanged |
-| parse | pure `f(bytes, parser_version, profile, override)` | **refuses to delete pushed rows** — re-parse into a shadow set and diff instead, because a pushed row is the only link to a transaction that exists in Actual |
-| resolve | pure `f(file, accounts, identities, hints)` | learning is upsert-only |
-| match | pure `f(rows, snapshot, config)` | snapshot hashed so the UI can say "3 hours old" |
-| push | `imported_id` + `uq_txn_pushed_fp` | inert on replay |
+| Stage         | Key                                                | Notes                                                                                                                                                         |
+| ------------- | -------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| upload        | `content_hash` unique                              | duplicate detected at insert                                                                                                                                  |
+| onedrive poll | `(source, source_ref, source_etag)` unique         | no re-download when unchanged                                                                                                                                 |
+| parse         | pure `f(bytes, parser_version, profile, override)` | **refuses to delete pushed rows** — re-parse into a shadow set and diff instead, because a pushed row is the only link to a transaction that exists in Actual |
+| resolve       | pure `f(file, accounts, identities, hints)`        | learning is upsert-only                                                                                                                                       |
+| match         | pure `f(rows, snapshot, config)`                   | snapshot hashed so the UI can say "3 hours old"                                                                                                               |
+| push          | `imported_id` + `uq_txn_pushed_fp`                 | inert on replay                                                                                                                                               |
 
 A `blocksPush` diagnostic still lands in `parsed` with the push action disabled — do not conflate
 "cannot parse" with "parsed, but look at this".
@@ -574,7 +573,7 @@ committing. Then re-send: rows already in Actual hit reconcile pass 1 and are ne
 - **Crash while pushing** — on boot, find `status='pushing' AND push_lease_until < now`, run
   `reconcilePushRun`, transition. Also expose it as a manual "Verify against Actual" button and
   a periodic repair job; it is idempotent and read-only against Actual.
-- **Server unreachable mid-run** — `importTransactions` writes to the *local* embedded DB and
+- **Server unreachable mid-run** — `importTransactions` writes to the _local_ embedded DB and
   `sync()` is what reaches the server, so a network failure at that step leaves the data locally
   correct and un-synced. Retry `sync()` with backoff; never re-send the transactions.
 - **Account override after a push** — changing the account invalidates every `imported_id`. Show
@@ -586,8 +585,8 @@ committing. Then re-send: rows already in Actual hit reconcile pass 1 and are ne
 
 **Actual's fuzzy window is ±7 days; ours is ±3.** So Actual may merge a row we displayed as
 "will be added". That is not a duplicate, but the UI would be lying. Fix: the `dryRun` pre-flight
-runs immediately before the real call and any disagreement renders as *"Actual will merge this
-into an existing transaction"* rather than *"will add"*.
+runs immediately before the real call and any disagreement renders as _"Actual will merge this
+into an existing transaction"_ rather than _"will add"_.
 
 ---
 
@@ -613,19 +612,19 @@ TanStack Query 5.**
   highest-value polish detail here. **Cap the row stagger** at `Math.min(i, 25) * 0.015`, or a
   400-row statement takes six seconds to appear. One top-level `MotionConfig` driven by
   `useReducedMotion()`.
-- **Mobile-first, not desktop-shrunk**: below `md` the transaction table *becomes a card list*
+- **Mobile-first, not desktop-shrunk**: below `md` the transaction table _becomes a card list_
   rather than scrolling five financial columns sideways. Bottom tab bar, actions in a
   drag-to-close sheet, sticky action bar with `env(safe-area-inset-bottom)`, 44px targets,
   `tabular-nums` on every amount, `dvh` not `vh`.
 
-**Screens.** *Inbox* — dropzone, "Scan OneDrive" with a last-scan timestamp, and cards for files
+**Screens.** _Inbox_ — dropzone, "Scan OneDrive" with a last-scan timestamp, and cards for files
 needing attention showing source, status, `22 transactions · 14 already in budget · 8 new`, and
 the detected account with its confidence; a file needing an account **inlines the picker** so
-resolving it is one tap with no navigation. *File detail* — the account selector, a summary
+resolving it is one tap with no navigation. _File detail_ — the account selector, a summary
 strip, per-row match state, an expandable view of the Actual transaction a row matched, a per-row
-ignore toggle, and a primary *Push 8 new transactions* that opens the dry-run preview. *History*
+ignore toggle, and a primary _Push 8 new transactions_ that opens the dry-run preview. _History_
 — a status timeline per file, grouped by month, with re-parse / re-check / view-raw-grid.
-*Settings* — Actual connection, OneDrive connect and folder, learned identities **with a delete
+_Settings_ — Actual connection, OneDrive connect and folder, learned identities **with a delete
 button** (a wrong learned mapping is worse than none, so learning must be visible and revocable),
 and the tunable thresholds.
 
@@ -638,7 +637,7 @@ candidates with concrete matched pairs side by side** — `07/08 −150,00 "OP.N
 confident in one glance and a bare percentage is not; a first-20-rows preview with the resolved
 column mapping as headers, so a mis-mapped column is visible before anything is pushed; actions to
 pick any open account, create a new Actual account pre-filled from the statement, or skip; a
-*Remember this for future files* checkbox (default on) listing exactly what will be learned; and
+_Remember this for future files_ checkbox (default on) listing exactly what will be learned; and
 **a warning when a card statement is being mapped to an account that already holds aggregate card
 settlement rows** — the real data has exactly this, and getting it wrong double-counts €420,75 and
 €2 800,00.
@@ -652,7 +651,7 @@ cd /Users/jaime/baseProject && ./bin/base link bank-repost --lang node
 cd repos/bank-repost && direnv reload && pnpm install
 ```
 
-`--lang` *replaces* the stack list, so this correctly drops the now-unneeded `python.nix`.
+`--lang` _replaces_ the stack list, so this correctly drops the now-unneeded `python.nix`.
 
 ```nix
 { pkgs, ... }:
@@ -676,16 +675,16 @@ cd repos/bank-repost && direnv reload && pnpm install
 }
 ```
 
-Root `package.json` — the script *names* are dictated by the shared module, which probes
+Root `package.json` — the script _names_ are dictated by the shared module, which probes
 `require("./package.json").scripts[name]` relative to CWD:
 
-| Verb | Script | Command |
-| --- | --- | --- |
-| `fmt` | `format` | `prettier --write . && eslint . --fix` |
-| `lint` | `lint` | `prettier --check . && eslint . && pnpm -r typecheck && pnpm check:no-pii` |
-| `check` | `test` | `vitest run` — never bare `vitest`, or `check` hangs |
-| `build` | `build` | `pnpm -r build` (topological: shared → server/web) |
-| `run` | `dev` | `concurrently -k` the server (`tsx watch`, :3000) and Vite (:5173) |
+| Verb    | Script   | Command                                                                    |
+| ------- | -------- | -------------------------------------------------------------------------- |
+| `fmt`   | `format` | `prettier --write . && eslint . --fix`                                     |
+| `lint`  | `lint`   | `prettier --check . && eslint . && pnpm -r typecheck && pnpm check:no-pii` |
+| `check` | `test`   | `vitest run` — never bare `vitest`, or `check` hangs                       |
+| `build` | `build`  | `pnpm -r build` (topological: shared → server/web)                         |
+| `run`   | `dev`    | `concurrently -k` the server (`tsx watch`, :3000) and Vite (:5173)         |
 
 `lint` includes typechecking, per the workspace convention that lint means "static analysis **and
 type checks**", and the PII gate rides along so it cannot be forgotten. In dev, Vite proxies
@@ -795,7 +794,7 @@ cannot be safely exposed at all.
 ### App auth
 
 `@fastify/secure-session` keyed from `SESSION_SECRET`: a **stateless sealed cookie**, so sessions
-survive the pod restart that happens on *every* release under `Recreate`. `httpOnly`, `secure`,
+survive the pod restart that happens on _every_ release under `Recreate`. `httpOnly`, `secure`,
 `SameSite=Lax`, 30-day rolling. The password is verified with `node:crypto.scrypt` (N=2¹⁶) and
 `timingSafeEqual` — **not** argon2 or bcrypt, both native modules, and the native surface here is
 already as small as Actual allows. `APP_PASSWORD_HASH` comes from `tools/hash-password.ts` so the
@@ -804,7 +803,7 @@ plaintext never reaches git or a manifest. `@fastify/rate-limit` on login (5 per
 everything under `/api` except `login`, `healthz`, `readyz`. `SameSite=Lax` plus an `Origin`
 check on mutating routes is sufficient CSRF defence; there is no cross-origin surface.
 
-*Not* Ingress basic auth: no logout, no expiry, a poor mobile prompt, and — decisive — it cannot
+_Not_ Ingress basic auth: no logout, no expiry, a poor mobile prompt, and — decisive — it cannot
 gate only part of the app while the device-code endpoints need a real session to bind to. Keep
 `whitelist-source-range` as an additional layer. If the cluster already runs oauth2-proxy or
 authentik, take that instead — the change is deleting `auth/` and trusting `X-Forwarded-Email`.
@@ -844,7 +843,7 @@ A gitignored `.env` loaded by the same `config.ts` — same loader, same validat
 paths. `kubectl port-forward svc/actual 5006:5006` and
 `ACTUAL_SERVER_URL=http://127.0.0.1:5006`.
 
-> **Warning:** the first local run against the *production* sync id downloads a full copy of the
+> **Warning:** the first local run against the _production_ sync id downloads a full copy of the
 > real budget into `.data/actual`. Do the first Actual milestone against a throwaway budget, and
 > log which sync id is loaded at startup.
 
@@ -854,17 +853,17 @@ paths. `kubectl port-forward svc/actual 5006:5006` and
 
 Each ends green on `fmt` → `lint` → `check` → `build`, and each is independently demoable.
 
-| # | Phase | Credentials |
-| --- | --- | --- |
-| **M0** | **Guard the data, then scaffold.** Move `input/` out of the repo; tracked `.gitignore`/`.gitattributes`; `check:no-pii`. Then `base link --lang node`, the workspace, tsconfigs, eslint/prettier, the five root scripts, `/healthz`, a React shell with Tailwind and one animated element, the Vite proxy, the prod static-serve path | none |
-| **M1** | **Thin vertical slice.** Drop a `.xls` → multipart POST → parse **one** layout (`Unknown-2.xls`) → rows in a table. No DB, no Actual, no auth. This kills the riskiest unknown on day one: that BIFF8 parsing of *these* files works, phantom rows and `D:H` merges included | none |
-| **M2** | **Persistence + all three layouts.** Kysely + migrations + the `/data` layout; the profile registry with all three detectors, the generic fallback, `layout_overrides`, and the raw-grid viewer; the balance-chain validator; fingerprinting with the occurrence index; Inbox and History on real data; job queue + SSE | none |
-| **M3** | **Matching + account detection against `FakeActual`.** The matcher, the four-tier detector, `needs_account` and its evidence panel, manual override, learned identities and hints, per-row check marks, File detail, the dry-run preview UI. **The last credential-free phase, and it holds most of the product value** | none |
-| **M4** | **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first | **Actual** |
-| **M5** | **App auth.** Login, sealed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything | none |
-| **M6** | **OneDrive.** Device-code flow, encrypted token cache, folder listing and download, `(source_ref, etag)` dedupe, the poller, "Scan now", Settings connection UI and re-consent | **Azure** |
-| **M7** | **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/example/`, then hand the image tag to your GitOps repo | registry |
-| **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image | none |
+| #      | Phase                                                                                                                                                                                                                                                                                                                                 | Credentials |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| **M0** | **Guard the data, then scaffold.** Move `input/` out of the repo; tracked `.gitignore`/`.gitattributes`; `check:no-pii`. Then `base link --lang node`, the workspace, tsconfigs, eslint/prettier, the five root scripts, `/healthz`, a React shell with Tailwind and one animated element, the Vite proxy, the prod static-serve path | none        |
+| **M1** | **Thin vertical slice.** Drop a `.xls` → multipart POST → parse **one** layout (`Unknown-2.xls`) → rows in a table. No DB, no Actual, no auth. This kills the riskiest unknown on day one: that BIFF8 parsing of _these_ files works, phantom rows and `D:H` merges included                                                          | none        |
+| **M2** | **Persistence + all three layouts.** Kysely + migrations + the `/data` layout; the profile registry with all three detectors, the generic fallback, `layout_overrides`, and the raw-grid viewer; the balance-chain validator; fingerprinting with the occurrence index; Inbox and History on real data; job queue + SSE               | none        |
+| **M3** | **Matching + account detection against `FakeActual`.** The matcher, the four-tier detector, `needs_account` and its evidence panel, manual override, learned identities and hints, per-row check marks, File detail, the dry-run preview UI. **The last credential-free phase, and it holds most of the product value**               | none        |
+| **M4** | **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first                            | **Actual**  |
+| **M5** | **App auth.** Login, sealed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                            | none        |
+| **M6** | **OneDrive.** Device-code flow, encrypted token cache, folder listing and download, `(source_ref, etag)` dedupe, the poller, "Scan now", Settings connection UI and re-consent                                                                                                                                                        | **Azure**   |
+| **M7** | **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/example/`, then hand the image tag to your GitOps repo                                                                                                                                                                 | registry    |
+| **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image                                                                                                                               | none        |
 
 The shape worth noticing: **M0–M3 and M5 need no credentials.** Roughly 70% of the work — every
 parser, the whole matching engine, the entire UI — is buildable and fully testable before you
@@ -893,9 +892,9 @@ whose behaviour is already pinned by tests.
 
    Redaction rules that must hold or the fixtures silently disable the tests they exist for:
    **recompute a valid IBAN mod-97 check digit** (the parser validates it); **recompute valid Luhn
-   check digits** and use the *same* substituted PAN in both Canal Financiero fixtures so the
+   check digits** and use the _same_ substituted PAN in both Canal Financiero fixtures so the
    cross-file transfer-pair test still works; **recompute the whole balance column** from a new
-   opening balance so the chain invariant still closes; apply the *same* transform to equal values
+   opening balance so the chain invariant still closes; apply the _same_ transform to equal values
    so the two identical `−150.00` rows stay identical, because the dedup test depends on it;
    **preserve the prefix verbs verbatim** (`COMPRA EN`, `RECIBO`, `CARD-`, `TRF.EX-`, `TARJ.CRDTO`,
    `OP.NET`, `PAGO RECIBO`, `ABONO EN TARJETA DE CREDITO`, `NOMINA`) since the profiles, the
@@ -904,9 +903,10 @@ whose behaviour is already pinned by tests.
    `Author: Canal Financiero` and `Company: IENet` (the detector depends on them) while zeroing
    timestamps and wiping `WRITEACCESS`. Seed the substitution from a constant so output is
    byte-identical across runs and diffs mean something.
+
 3. **SheetJS-generated synthetics** for the cases the real files cannot cover: `date1904 = true`;
    dates as serials with a date number format; **serial 60**, the phantom 1900-02-29; separate
-   `Debe`/`Haber` columns; Spanish-format amount *strings* (`1.234,56`, `(1.234,56)`, `1.234,56-`,
+   `Debe`/`Haber` columns; Spanish-format amount _strings_ (`1.234,56`, `(1.234,56)`, `1.234,56-`,
    non-breaking-space thousands); the `1.234` vs `1,234` ambiguity; a `Total` footer; a repeated
    mid-table header; `mm/dd/yyyy` with no disambiguating value; and a mixed-currency card
    statement with a second `importe de la operación en …` column, which the leftover SST strings
@@ -986,7 +986,7 @@ None of these block starting; each is needed by the milestone shown.
    `client_credentials` is possible at all — it is not for consumer OneDrive. Device code works
    either way, which is why the plan defaults to it.
 2. **Is the Actual budget end-to-end encrypted?** (M4) If so a third secret is needed:
-   `downloadBudget(syncId, {password})` takes the *file* encryption password, distinct from the
+   `downloadBudget(syncId, {password})` takes the _file_ encryption password, distinct from the
    server password. Also confirm the budget currency is EUR and there is one budget file.
 3. **Does actual-server use OIDC login rather than a password?** (M4) `init({password})` is a
    password login; newer actual-server supports OIDC. Confirm a password login still works for API
@@ -1005,13 +1005,13 @@ None of these block starting; each is needed by the milestone shown.
 7. **Which SheetJS distribution channel?** (M1) There is no library question here — SheetJS
    (`xlsx`) is the only serious Node reader for legacy BIFF8, and I surveyed the field to be sure:
 
-   | Package | Weekly downloads | Reads legacy `.xls`? | Verdict |
-   | --- | --- | --- | --- |
-   | `xlsx` (SheetJS) | **8.8M** | yes, BIFF2–8 | the only real option |
-   | `exceljs` 4.4.0 | ~1.5M | **no** — "xlsx and csv" only | ruled out |
-   | `node-xlrd` | 2.1k | yes (a port of Python `xlrd`) | unmaintained since 2022; useful only as an independent cross-check when blessing fixtures |
-   | `xls-reader` 0.7.0 | 1.3k | claims BIFF8 | **first published 2026-07-06**, one unknown maintainer — too new to trust with financial data |
-   | `xls-codec` 4.11.1 | 1.6k | claims BIFF8 per [MS-XLS] | **first published 2026-09-03, six days ago**, 36 versions in that time — no |
+   | Package            | Weekly downloads | Reads legacy `.xls`?          | Verdict                                                                                       |
+   | ------------------ | ---------------- | ----------------------------- | --------------------------------------------------------------------------------------------- |
+   | `xlsx` (SheetJS)   | **8.8M**         | yes, BIFF2–8                  | the only real option                                                                          |
+   | `exceljs` 4.4.0    | ~1.5M            | **no** — "xlsx and csv" only  | ruled out                                                                                     |
+   | `node-xlrd`        | 2.1k             | yes (a port of Python `xlrd`) | unmaintained since 2022; useful only as an independent cross-check when blessing fixtures     |
+   | `xls-reader` 0.7.0 | 1.3k             | claims BIFF8                  | **first published 2026-07-06**, one unknown maintainer — too new to trust with financial data |
+   | `xls-codec` 4.11.1 | 1.6k             | claims BIFF8 per [MS-XLS]     | **first published 2026-09-03, six days ago**, 36 versions in that time — no                   |
 
    `xlsx-populate` and `read-excel-file` are `.xlsx`-only. So the only open decision is the
    channel: npm's `latest` is pinned at **0.18.5** (four years stale, known ReDoS advisories),
@@ -1021,6 +1021,7 @@ None of these block starting; each is needed by the milestone shown.
    alternative makes every Docker build depend on that CDN staying up. The ReDoS exposure in
    0.18.5 is low here — inputs are your own bank exports, not internet-supplied — but the files do
    arrive from a OneDrive folder, so it is not zero.
+
 8. **`devenv.nix` is untracked** — `base link` excluded it, so the Node pin and tool list will not
    be committed. Options: `base link --vendor`, accept it as machine-local, or treat the Dockerfile
    as the reproducible build. Fine either way for a personal project.

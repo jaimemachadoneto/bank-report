@@ -1,0 +1,215 @@
+/**
+ * English is the source of truth: `Messages` is derived from this object, so a
+ * missing or mistyped key in another language is a compile error.
+ *
+ * Interpolated strings are functions rather than templates with placeholders —
+ * that keeps parameters type-checked and needs no runtime format parser.
+ */
+export const en = {
+  locale: 'en-GB',
+  languageName: 'English',
+
+  app: {
+    name: 'Bank Report',
+    back: 'Statements',
+    addStatement: 'Add statement',
+    processing: 'Processing',
+    uploadFailed: 'The file could not be uploaded.',
+    language: 'Language',
+  },
+
+  inbox: {
+    pending: 'Pending',
+    history: 'History',
+    emptyTitle: 'No statements yet',
+    emptyBody:
+      'Drop a .xls file from your bank anywhere on the page. Nothing reaches Actual until you approve it.',
+    chooseFile: 'Choose file',
+    dropHint: 'Drop statements here',
+    dropHintAction: 'or choose a file',
+    dropOverlayTitle: 'Drop the statement',
+    dropOverlayBody: '.xls files exported from your bank',
+    openFile: (filename: string) => `Open ${filename}`,
+  },
+
+  statement: {
+    noAccount: 'No account',
+    noAccountAssigned: 'No account assigned',
+    movements: (n: number) => `${n} transactions`,
+    alreadyInActual: (n: number) => `${n} already in Actual`,
+    toReview: (n: number) => `${n} to review`,
+    newCount: 'new',
+  },
+
+  file: {
+    metricMovements: 'Transactions',
+    metricInActual: 'Already in Actual',
+    metricNew: 'New',
+    metricReview: 'To review',
+    send: (n: number) => `Send ${n} to Actual`,
+    recheck: 'Check again',
+    blockedByWarning: 'A warning is blocking the send',
+    nothingNew: 'There are no new transactions',
+    parseFailedTitle: 'This file could not be read',
+    parseFailedBody:
+      'No header row naming the date and amount columns was found. Check that this is a transaction export rather than a summary.',
+    readingNotes: 'Reading notes',
+    discarded: (n: number) => `Discarded rows (${n})`,
+    discardedBody:
+      'Nothing disappears silently: every row that was not imported is listed with its reason.',
+    row: (n: number) => `row ${n}`,
+    show: 'Show',
+    hide: 'Hide',
+  },
+
+  table: {
+    caption: 'Statement transactions',
+    date: 'Date',
+    concept: 'Description',
+    amount: 'Amount',
+    balance: 'Balance',
+    status: 'Status',
+    empty: 'This file has no transactions.',
+    comparedWith: 'Compared with what is in Actual',
+    noConcept: 'no description',
+  },
+
+  fileStatus: {
+    uploaded: 'Uploaded',
+    parsed: 'Read',
+    parse_failed: 'Could not be read',
+    duplicate: 'Duplicate',
+    needs_account: 'Account missing',
+    account_resolved: 'Account assigned',
+    matched: 'Ready to send',
+    pushing: 'Sending',
+    consolidated: 'Consolidated',
+    partially_pushed: 'Partially sent',
+    push_failed: 'Send failed',
+  },
+
+  matchState: {
+    pending: 'Not checked',
+    already_pushed: 'Already sent',
+    matched: 'In Actual',
+    ambiguous: 'Review',
+    unmatched: 'New',
+  },
+
+  discardReason: {
+    BLANK: 'Empty row',
+    REPEATED_HEADER: 'Repeated header',
+    FOOTER_TOTAL: 'Totals row',
+    NO_DATE: 'No readable date',
+    NO_AMOUNT: 'No readable amount',
+  },
+
+  needsAccount: {
+    title: 'Choose the account for this statement',
+    reason: {
+      no_evidence:
+        'The file carries no identifier and none of its transactions match anything already in the budget.',
+      below_threshold:
+        'There are clues, but none strong enough to assign the account without risking a mistake.',
+      ambiguous: 'Two accounts fit almost equally well.',
+      currency_mismatch: 'The statement currency does not match the budget currency.',
+    },
+    candidates: 'Candidate accounts',
+    assignTo: 'Assign to',
+    choosePlaceholder: 'Choose an account…',
+    assign: 'Assign account',
+    assigning: 'Assigning',
+    remember: 'Remember for future files from this bank',
+    rememberHint:
+      'The file layout and any IBAN or card number it contains will be saved. You can delete this later.',
+    cardWarning: (accountName: string) =>
+      `You are assigning a card statement to ${accountName}, which does not look like a card account. If that account already receives the card settlements, the amounts would be counted twice.`,
+  },
+
+  diagnostics: {
+    PHANTOM_ROWS_TRIMMED: (declared: number, actual: number) =>
+      `The sheet declared ${declared} rows but only ${actual} contain data; ${declared - actual} phantom rows were ignored.`,
+    DUPLICATE_ROW_GROUP: (count: number, date: string, amount: string) =>
+      `${count} identical transactions on ${date} for ${amount}. Each one counts as a distinct transaction.`,
+    BALANCE_CHAIN_BROKEN: (mismatches: number, links: number) =>
+      `The running balance does not reconcile: ${mismatches} of ${links} links disagree. Sending is blocked until this is resolved.`,
+    NO_BALANCE_COLUMN: 'This statement has no balance column, so continuity could not be verified.',
+    GENERIC_PROFILE_USED:
+      'There is no known layout for this bank. The columns were inferred from the header row — confirm them once and they will be remembered.',
+    CARD_INTO_ACCOUNT_WARNING:
+      'This card statement is about to be assigned to an account that already receives the card settlements. The amounts would be counted twice.',
+    AMBIGUOUS_ACCOUNT: 'Several accounts fit this statement equally well.',
+  },
+
+  explain: {
+    alreadyPushedTitle: 'Already sent from here',
+    alreadyPushedBody:
+      'This app has already sent this row to Actual once, so it will not be sent again.',
+    certainTitle: 'Identified with certainty',
+    certainBody:
+      'This row carries the identifier this app gave it, and that identifier already exists in Actual. There is no doubt.',
+    acceptedTitle: (pct: string) => `Match accepted (${pct})`,
+    acceptedDetail: (dayPhrase: string, conceptPct: string) =>
+      `Same exact amount and ${dayPhrase}, with a description that is ${conceptPct} similar.`,
+    acceptedFallback: 'Matches a transaction that is already in the budget.',
+    acceptedClear: (threshold: string, marginPct: string) =>
+      `It clears the ${threshold} required and beats the runner-up by ${marginPct}.`,
+    acceptedAlone: (threshold: string) =>
+      `It clears the ${threshold} required and there is no other candidate to confuse it with.`,
+    ambiguousTitle: 'Why this is doubtful',
+    ambiguousTie: (count: number, best: string, runnerUp: string) =>
+      `${count} transactions in Actual fit almost equally well (${best} and ${runnerUp}).`,
+    ambiguousTieDetail: (margin: string) =>
+      `Less than ${margin} separates them, so picking one would be guessing. We would rather ask than link the wrong one.`,
+    ambiguousLow: (best: string, threshold: string) =>
+      `The best candidate reaches ${best}, below the ${threshold} we require to accept it.`,
+    ambiguousWeakConcept: (dayPhrase: string) =>
+      `The amount and date line up (${dayPhrase}), but the description barely matches: this could be a different transaction for the same amount.`,
+    ambiguousModerate: 'The clues point the right way, but not enough to decide on their own.',
+    ambiguousNotSent: 'It will not be sent until you confirm it.',
+    newTitle: 'Why this is new',
+    newNoCandidates: (days: number) =>
+      `There is no transaction in Actual for this exact amount within ${days} days of this date.`,
+    newWeak: (count: number, best: string, floor: string) =>
+      `${count === 1 ? 'One candidate was' : `${count} candidates were`} considered, but the best reaches only ${best}, below the ${floor} minimum.`,
+    newAmountOnly: 'The amount matches, but the description is unrelated.',
+    newNoResemblance: 'There is not enough resemblance to treat it as the same transaction.',
+    newWillSend: 'It will be sent as a new transaction.',
+    pendingTitle: 'Not checked yet',
+    pendingBody:
+      'Until this file has an account assigned there is nothing to compare it against in Actual.',
+    sameDay: 'the same day',
+    daysAfter: (n: number) => `${n} ${n === 1 ? 'day' : 'days'} later in Actual`,
+    daysBefore: (n: number) => `${n} ${n === 1 ? 'day' : 'days'} earlier in Actual`,
+    fileNoEvidenceTitle: 'Why the account is missing',
+    fileNoEvidence: [
+      'The file carries no IBAN or card number, and its opening balance does not match any account.',
+      'None of its transactions appear in the budget either, so there is nothing to deduce it from.',
+      'Choose the account once and it will be remembered for future files from this bank.',
+    ],
+    fileBelowThreshold: (accountName: string, pct: string) =>
+      `The best candidate is "${accountName}" at ${pct} confidence, below the 65% needed to assign it automatically.`,
+    fileBelowThresholdFallback: 'There are clues, but none strong enough.',
+    fileBelowThresholdWhy:
+      'Rather than risk putting the transactions in the wrong account, it stops and asks.',
+    fileAmbiguous: (a: string, pctA: string, b: string, pctB: string) =>
+      `"${a}" (${pctA}) and "${b}" (${pctB}) fit almost equally well.`,
+    fileAmbiguousFallback: 'Two accounts fit equally well.',
+    fileAmbiguousWhy: 'The difference between them is too small to decide without guessing.',
+    fileCurrencyMismatch: 'The statement currency does not match the budget currency.',
+    fileParseFailedTitle: 'Why it could not be read',
+    fileParseFailed: [
+      'No header row naming the date and amount columns was found.',
+      'Check that this is a transaction export rather than a summary or a report.',
+    ],
+    fileReadyTitle: 'Ready to send',
+    fileReadyCompared: (accountName: string) => `Every row was compared against "${accountName}".`,
+    fileReadyCounts: (matched: number, newCount: number) =>
+      `${matched} were already in the budget and ${newCount} are new.`,
+    fileReadyAmbiguous: (n: number) =>
+      `${n} doubtful ${n === 1 ? 'row remains' : 'rows remain'} and will not be sent until you review them.`,
+    fileReadyNoAmbiguous: 'There are no doubtful rows.',
+  },
+};
+
+export type Messages = typeof en;
