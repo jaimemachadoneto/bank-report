@@ -776,8 +776,8 @@ is fine inside the cluster), `ACTUAL_SYNC_ID`, `ONEDRIVE_AUTH_MODE`, `AZURE_TENA
 and **`TZ=Europe/Madrid`**. `AZURE_CLIENT_ID` is deliberately not a secret: with device code we
 are a public client with no client secret at all.
 
-**Secret**: `ACTUAL_PASSWORD`, `ACTUAL_BUDGET_ENCRYPTION_PASSWORD` (only if the budget is E2E
-encrypted — OQ 2), `APP_PASSWORD_HASH`, `SESSION_SECRET`, `TOKEN_ENCRYPTION_KEY`.
+**Secret**: `ACTUAL_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`, `TOKEN_ENCRYPTION_KEY`.
+(`ACTUAL_BUDGET_ENCRYPTION_PASSWORD` is not needed: the budget is not E2E encrypted — OQ 2.)
 `deploy/example/secret.example.yaml` carries placeholders and a pointer to SOPS or
 sealed-secrets; the real Secret is never committed.
 
@@ -985,9 +985,10 @@ None of these block starting; each is needed by the milestone shown.
 1. **Is the OneDrive account personal (MSA) or work/school?** (M6) Decides whether app-only
    `client_credentials` is possible at all — it is not for consumer OneDrive. Device code works
    either way, which is why the plan defaults to it.
-2. **Is the Actual budget end-to-end encrypted?** (M4) If so a third secret is needed:
-   `downloadBudget(syncId, {password})` takes the _file_ encryption password, distinct from the
-   server password. Also confirm the budget currency is EUR and there is one budget file.
+2. ~~**Is the Actual budget end-to-end encrypted?**~~ (M4) **Answered: no.** So there is no third
+   secret: `downloadBudget(syncId)` is called without the file-password option, and
+   `ACTUAL_BUDGET_ENCRYPTION_PASSWORD` drops out of the Secret entirely. The only Actual
+   credentials are `ACTUAL_SERVER_URL`, `ACTUAL_PASSWORD` and `ACTUAL_SYNC_ID`.
 3. ~~**Does actual-server use OIDC login rather than a password?**~~ (M4) **Answered: password,
    not OIDC.** So `init({ serverURL, password })` is the right call.
 
