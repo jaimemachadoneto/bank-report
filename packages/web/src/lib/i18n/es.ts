@@ -121,6 +121,16 @@ export const es: Messages = {
       `Vas a asignar un extracto de tarjeta a ${accountName}, que no parece una cuenta de tarjeta. Si esa cuenta ya recibe los recibos de la tarjeta, los importes se contarían dos veces.`,
   },
 
+  login: {
+    subtitle: 'Inicia sesión para continuar.',
+    password: 'Contraseña',
+    signIn: 'Entrar',
+    signingIn: 'Entrando',
+    signOut: 'Salir',
+    failed: 'Esa contraseña no es correcta.',
+    expired: 'Tu sesión ha terminado. Vuelve a entrar.',
+  },
+
   push: {
     title: 'Enviar a Actual',
     preparing: 'Consultando a Actual qué hará',

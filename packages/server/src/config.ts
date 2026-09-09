@@ -22,6 +22,19 @@ const schema = z.object({
   ACTUAL_SYNC_ID: z.string().min(1).optional(),
   /** The full local budget copy. Needs a persistent volume in a container. */
   ACTUAL_DATA_DIR: z.string().default('./.data/actual'),
+
+  // Optional in the schema so a first run cannot CrashLoopBackOff, but required
+  // in production by the check below: an unauthenticated instance must never be
+  // reachable, and a pod that will not start gives no UI and no findable logs.
+  /** From tools/hash-password.ts, so the plaintext never reaches git or a manifest. */
+  APP_PASSWORD_HASH: z.string().min(1).optional(),
+  /** Signs the session cookie. Rotating it logs everyone out, which is the point. */
+  SESSION_SECRET: z.string().min(32).optional(),
+  /** Off for local http, where a secure cookie would never be sent back. */
+  COOKIE_SECURE: z
+    .enum(['true', 'false'])
+    .transform((v) => v === 'true')
+    .optional(),
 });
 
 export type Config = Readonly<z.infer<typeof schema>>;
@@ -60,5 +73,34 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     const issues = parsed.error.issues.map((i) => `  ${i.path.join('.')}: ${i.message}`);
     throw new Error(`Invalid configuration:\n${issues.join('\n')}`);
   }
-  return Object.freeze(parsed.data);
+
+  const config = Object.freeze(parsed.data);
+
+  // The one thing worth refusing to boot over. Everything else degrades into a
+  // visible "unconfigured" state; an app that is exposed but not protected
+  // cannot degrade, it can only be wide open.
+  if (config.NODE_ENV === 'production') {
+    const missing = [
+      config.APP_PASSWORD_HASH === undefined ? 'APP_PASSWORD_HASH' : null,
+      config.SESSION_SECRET === undefined ? 'SESSION_SECRET' : null,
+    ].filter((name): name is string => name !== null);
+
+    if (missing.length > 0) {
+      throw new Error(
+        `Refusing to start in production without ${missing.join(' and ')}: the app would be ` +
+          `reachable with no login at all. 'pnpm hash-password' prints both values.`,
+      );
+    }
+  }
+
+  return config;
+}
+
+/**
+ * Auth is on when a password is configured. Absent one there is nothing to
+ * check, so development and the test suite run open — and production never
+ * reaches here, because loadConfig refuses to start.
+ */
+export function authEnabled(config: Config): boolean {
+  return config.APP_PASSWORD_HASH !== undefined && config.SESSION_SECRET !== undefined;
 }

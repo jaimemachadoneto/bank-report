@@ -781,7 +781,8 @@ deep.
 **ConfigMap** (nothing here is a credential, which keeps `kubectl describe` useful): `NODE_ENV`,
 `PORT=3000`, `LOG_LEVEL`, `PUBLIC_BASE_URL`, `DATA_DIR=/data`, `WEB_DIST_DIR`,
 `ACTUAL_SERVER_URL` (in-cluster, e.g. `http://actual.actual.svc.cluster.local:5006` — plain http
-is fine inside the cluster), `ACTUAL_SYNC_ID`, the matching tunables, and **`TZ=Europe/Madrid`**.
+is fine inside the cluster), `ACTUAL_SYNC_ID`, `COOKIE_SECURE=true`, the matching tunables, and
+**`TZ=Europe/Madrid`**.
 
 **Secret**: `ACTUAL_PASSWORD`, `APP_PASSWORD_HASH`, `SESSION_SECRET`. (`TOKEN_ENCRYPTION_KEY`
 went with OneDrive: nothing else in the app stores a third-party credential at rest.)
@@ -801,15 +802,46 @@ cannot be safely exposed at all.
 
 ### App auth
 
-`@fastify/secure-session` keyed from `SESSION_SECRET`: a **stateless sealed cookie**, so sessions
-survive the pod restart that happens on _every_ release under `Recreate`. `httpOnly`, `secure`,
-`SameSite=Lax`, 30-day rolling. The password is verified with `node:crypto.scrypt` (N=2¹⁶) and
+A **stateless signed cookie** keyed from `SESSION_SECRET`, so sessions survive the pod restart
+that happens on _every_ release under `Recreate`. `httpOnly`, `secure`, `SameSite=Lax`, 30-day
+rolling, re-issued at most once a day so "rolling" costs one `Set-Cookie` rather than one per
+request.
+
+> **Deviation from this plan, decided while building M5.** It said `@fastify/secure-session`, which
+> seals the cookie with libsodium — and pulls in `sodium-native`, a second native module. That
+> contradicts the very next sentence, which chooses scrypt over argon2 and bcrypt precisely because
+> "the native surface here is already as small as Actual allows". The session's entire content is
+> the timestamp it was issued at; there is nothing in it the client may not read. So **signing is
+> the right primitive and encryption would be theatre**, and `@fastify/cookie`'s signed cookies
+> give exactly that with no native dependency and no hand-rolled crypto. Dropping OneDrive removed
+> the counter-argument: `TOKEN_ENCRYPTION_KEY` and its AES-256-GCM cache were the only other place
+> the app would have sealed anything, so there is no longer a shared primitive to be consistent
+> with.
+
+Two details the tests pin down, because both are ways this goes quietly wrong. A session dated in
+the **future** is rejected, so a clock change cannot extend one indefinitely. And logout uses
+`clearCookie`, not `setCookie` with an empty value — a _signed_ empty string is not empty, it is a
+signature, and the browser would go on storing it. The password is verified with `node:crypto.scrypt` (N=2¹⁶) and
 `timingSafeEqual` — **not** argon2 or bcrypt, both native modules, and the native surface here is
 already as small as Actual allows. `APP_PASSWORD_HASH` comes from `tools/hash-password.ts` so the
 plaintext never reaches git or a manifest. `@fastify/rate-limit` on login (5 per 5 min per IP),
 `@fastify/helmet` with a CSP that Vite's hashed assets satisfy, and one `preHandler` guarding
 everything under `/api` except `login`, `healthz`, `readyz`. `SameSite=Lax` plus an `Origin`
-check on mutating routes is sufficient CSRF defence; there is no cross-origin surface.
+check on mutating routes is sufficient CSRF defence; there is no cross-origin surface. A _missing_
+`Origin` is allowed, because a browser always sends one on a cross-origin write — so absence means
+a non-browser client, not an attack, and `curl` keeps working.
+
+**The rate limit needs the login route declared inside a nested `register`.** Plugin registration
+is deferred to `ready()`, and `@fastify/rate-limit` applies a route's limit through an `onRoute`
+hook — so a route declared beside the `register` call is created before that hook exists and is
+**silently never limited**. It fails open, with no error and no warning, which is why there is a
+test that counts six attempts.
+
+The CSP claim was checked rather than assumed: the built `index.html` carries exactly one external
+module script and no inline `<script>` or `<style>`, so `script-src 'self'` holds with no nonce and
+no `'unsafe-inline'`. `style-src` keeps `'unsafe-inline'` for the style _attributes_ Vite and
+Tailwind can still emit; `motion` writes through `element.style`, which CSP does not govern at
+all.
 
 _Not_ Ingress basic auth: no logout, no expiry, a poor mobile prompt, and — decisive — it cannot
 gate only part of the app. Keep
@@ -866,7 +898,7 @@ Each ends green on `fmt` → `lint` → `check` → `build`, and each is indepen
 | **M2** | **Persistence + all three layouts.** Kysely + migrations + the `/data` layout; the profile registry with all three detectors, the generic fallback, `layout_overrides`, and the raw-grid viewer; the balance-chain validator; fingerprinting with the occurrence index; Inbox and History on real data; job queue + SSE               | none        |
 | **M3** | **Matching + account detection against `FakeActual`.** The matcher, the four-tier detector, `needs_account` and its evidence panel, manual override, learned identities and hints, per-row check marks, File detail, the dry-run preview UI. **The last credential-free phase, and it holds most of the product value**               | none        |
 | **M4** | ✅ **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first                         | **Actual**  |
-| **M5** | **App auth.** Login, sealed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                            | none        |
+| **M5** | ✅ **App auth.** Login, signed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                         | none        |
 | ~~M6~~ | ~~**OneDrive.**~~ **Dropped** — see "OneDrive, and why it is not here". The milestone numbers below are left as they are, because they are labels used elsewhere in this document, not an ordering                                                                                                                                    | —           |
 | **M7** | **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/example/`, then hand the image tag to your GitOps repo                                                                                                                                                                 | registry    |
 | **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image                                                                                                                               | none        |

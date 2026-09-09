@@ -1,12 +1,27 @@
 import { createHash } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
+import fastifyCookie from '@fastify/cookie';
+import fastifyHelmet from '@fastify/helmet';
 import fastifyMultipart from '@fastify/multipart';
+import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
-import { resolveAccountRequestSchema, setIncludeRequestSchema } from '@bank-report/shared';
+import {
+  loginRequestSchema,
+  resolveAccountRequestSchema,
+  setIncludeRequestSchema,
+} from '@bank-report/shared';
 import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
 import type { ActualPort } from './actual/port.js';
-import type { Config } from './config.js';
+import { verifyPassword } from './auth/password.js';
+import {
+  clearSession,
+  issueSession,
+  readSession,
+  refreshSession,
+  type SessionOptions,
+} from './auth/session.js';
+import { authEnabled, type Config } from './config.js';
 import type { Repository } from './db/repository.js';
 import type { Pipeline } from './services/pipeline.js';
 import { PushRefusedError, type PushService } from './services/push.js';
@@ -32,11 +47,47 @@ const REFUSAL_STATUS: Record<PushRefusedError['code'], number> = {
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: { level: deps.config.LOG_LEVEL },
+    // Behind an Ingress, so req.ip must be the real client for rate limiting.
+    // This is exactly why absolute URLs are built from PUBLIC_BASE_URL and never
+    // from Host or X-Forwarded-Host.
     trustProxy: true,
     bodyLimit: 16 * 1024 * 1024,
   });
 
   app.register(fastifyMultipart, { limits: { fileSize: 16 * 1024 * 1024, files: 10 } });
+
+  const secured = authEnabled(deps.config);
+  const sessionOptions: SessionOptions = {
+    secure: deps.config.COOKIE_SECURE ?? deps.config.NODE_ENV === 'production',
+  };
+
+  app.register(fastifyHelmet, {
+    contentSecurityPolicy: {
+      directives: {
+        defaultSrc: ["'self'"],
+        // Vite emits hashed external modules and no inline script, so 'self'
+        // alone holds. If that ever stops being true, the fix is a nonce, not
+        // 'unsafe-inline'.
+        scriptSrc: ["'self'"],
+        // Motion writes to element.style, which CSP does not govern; this covers
+        // the style attributes Vite and Tailwind can still emit.
+        styleSrc: ["'self'", "'unsafe-inline'"],
+        imgSrc: ["'self'", 'data:'],
+        connectSrc: ["'self'"],
+        objectSrc: ["'none'"],
+        frameAncestors: ["'none'"],
+        baseUri: ["'self'"],
+        formAction: ["'self'"],
+      },
+    },
+    // The app is same-origin only and serves no cross-origin assets.
+    crossOriginEmbedderPolicy: false,
+  });
+
+  app.register(fastifyRateLimit, { global: false });
+  app.register(fastifyCookie, { secret: deps.config.SESSION_SECRET ?? 'unused-when-auth-is-off' });
+
+  registerAuth(app, deps, { secured, sessionOptions });
 
   // Liveness: process only. Never touches Actual, the DB, or the network, so a
   // slow budget download cannot kill the pod.
@@ -170,6 +221,104 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }
 
   return app;
+}
+
+/**
+ * Login, logout, status, and the one preHandler that guards everything else.
+ *
+ * Not Ingress basic auth: no logout, no expiry and a poor mobile prompt. Keep
+ * whitelist-source-range as a second layer rather than the only one.
+ */
+function registerAuth(
+  app: FastifyInstance,
+  deps: AppDeps,
+  options: { secured: boolean; sessionOptions: SessionOptions },
+): void {
+  const { secured, sessionOptions } = options;
+
+  app.get('/api/auth/status', async (req) => ({
+    required: secured,
+    authenticated: !secured || readSession(req).valid,
+  }));
+
+  // Added before the nested login scope below, so the child context inherits it.
+  if (secured) addApiGuard(app, deps, sessionOptions);
+
+  // Nested so the route is added *after* @fastify/rate-limit has loaded. Plugin
+  // registration is deferred to ready(), and the plugin applies its limit through
+  // an onRoute hook — a route declared beside the register call is created before
+  // that hook exists and is silently never limited.
+  app.register(async (scope) => {
+    scope.post(
+      '/api/auth/login',
+      {
+        config: {
+          // Five attempts per five minutes per IP. scrypt already makes each
+          // attempt cost ~100ms and 64 MB; this stops someone paying that cost
+          // in parallel forever.
+          rateLimit: { max: 5, timeWindow: '5 minutes' },
+        },
+      },
+      async (req, reply) => {
+        if (!secured) return { ok: true, required: false };
+
+        const parsed = loginRequestSchema.safeParse(req.body);
+        // A malformed body and a wrong password are the same answer on purpose.
+        if (!parsed.success) return reply.code(401).send({ error: 'invalid credentials' });
+
+        const ok = await verifyPassword(parsed.data.password, deps.config.APP_PASSWORD_HASH!);
+        if (!ok) {
+          req.log.warn({ ip: req.ip }, 'failed login');
+          return reply.code(401).send({ error: 'invalid credentials' });
+        }
+
+        issueSession(reply, sessionOptions);
+        return { ok: true, required: true };
+      },
+    );
+  });
+
+  app.post('/api/auth/logout', async (_req, reply) => {
+    clearSession(reply, sessionOptions);
+    return { ok: true };
+  });
+}
+
+const PUBLIC_ROUTES = new Set(['/api/auth/login', '/api/auth/logout', '/api/auth/status']);
+
+/** One hook for everything under /api. Hooks flow down, so nested scopes inherit it. */
+function addApiGuard(app: FastifyInstance, deps: AppDeps, sessionOptions: SessionOptions): void {
+  app.addHook('preHandler', async (req, reply) => {
+    const path = req.url.split('?')[0] ?? '';
+    if (!path.startsWith('/api')) return; // healthz, readyz and the SPA shell
+    if (PUBLIC_ROUTES.has(path)) return;
+
+    const session = readSession(req);
+    if (!session.valid) return reply.code(401).send({ error: 'not authenticated' });
+
+    // SameSite=Lax already keeps the cookie off cross-site POSTs; this is the
+    // second lock. A missing Origin is not a CSRF vector — browsers always send
+    // one on a cross-origin write — so a non-browser client still works.
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      const origin = req.headers.origin;
+      if (typeof origin === 'string' && !isAllowedOrigin(origin, deps.config)) {
+        req.log.warn({ origin }, 'rejected a write from an unexpected origin');
+        return reply.code(403).send({ error: 'bad origin' });
+      }
+    }
+
+    refreshSession(reply, session, sessionOptions);
+  });
+}
+
+/** PUBLIC_BASE_URL when set, because Host and X-Forwarded-Host are attacker-controlled. */
+function isAllowedOrigin(origin: string, config: Config): boolean {
+  if (config.PUBLIC_BASE_URL === undefined) return true;
+  try {
+    return new URL(origin).origin === new URL(config.PUBLIC_BASE_URL).origin;
+  } catch {
+    return false;
+  }
 }
 
 async function refusable<T>(reply: FastifyReply, run: () => Promise<T>): Promise<T | FastifyReply> {

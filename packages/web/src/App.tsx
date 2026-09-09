@@ -4,6 +4,7 @@ import { useCallback, useState } from 'react';
 import { DropOverlay, useDocumentDrop } from './components/DropOverlay.js';
 import { DropZone } from './components/DropZone.js';
 import { LanguagePicker } from './components/LanguagePicker.js';
+import { LoginScreen } from './components/LoginScreen.js';
 import { NeedsAccountPanel } from './components/NeedsAccountPanel.js';
 import { PushPanel } from './components/PushPanel.js';
 import { StatementRow } from './components/StatementRow.js';
@@ -30,8 +31,31 @@ export function App() {
   const { t } = useI18n();
   const queryClient = useQueryClient();
 
-  const files = useQuery({ queryKey: ['files'], queryFn: api.listFiles });
-  const accounts = useQuery({ queryKey: ['accounts'], queryFn: api.listAccounts });
+  // Gates everything below. `required: false` means no password is configured,
+  // which only happens outside production.
+  const auth = useQuery({ queryKey: ['auth'], queryFn: api.authStatus, retry: false });
+  const signedIn = auth.data !== undefined && auth.data.authenticated;
+
+  const signIn = useMutation({
+    mutationFn: api.login,
+    onSuccess: () => queryClient.invalidateQueries(),
+  });
+  const signOut = useMutation({
+    mutationFn: api.logout,
+    onSuccess: () => {
+      // Clear every cached answer, not just the auth one: the next user of this
+      // browser should not see the previous session's statements.
+      queryClient.clear();
+      setView({ name: 'inbox' });
+    },
+  });
+
+  const files = useQuery({ queryKey: ['files'], queryFn: api.listFiles, enabled: signedIn });
+  const accounts = useQuery({
+    queryKey: ['accounts'],
+    queryFn: api.listAccounts,
+    enabled: signedIn,
+  });
 
   const upload = useMutation({
     mutationFn: api.upload,
@@ -47,6 +71,18 @@ export function App() {
   );
 
   const dragging = useDocumentDrop(onFiles);
+
+  if (auth.isLoading) return <div className="min-h-dvh" />;
+  if (!signedIn) {
+    return (
+      <LoginScreen
+        onSubmit={(password) => signIn.mutate(password)}
+        busy={signIn.isPending}
+        failed={signIn.isError}
+      />
+    );
+  }
+
   const all = files.data?.files ?? [];
   const attention = all.filter((f) => needsAttention(f.status));
   const rest = all.filter((f) => !needsAttention(f.status));
@@ -67,6 +103,11 @@ export function App() {
 
           <div className="ml-auto flex items-center gap-1">
             <LanguagePicker />
+            {auth.data?.required === true && (
+              <Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>
+                {t.login.signOut}
+              </Button>
+            )}
             {upload.isPending && (
               <span className="flex items-center gap-1.5 text-xs text-fg-muted">
                 <Spinner />

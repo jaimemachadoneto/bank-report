@@ -1,4 +1,5 @@
 import type {
+  AuthStatus,
   PushPreview,
   PushResult,
   ReconcileResult,
@@ -70,6 +71,16 @@ async function request<T>(url: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const api = {
+  authStatus: () => request<AuthStatus>('/api/auth/status'),
+
+  login: (password: string) =>
+    request<{ ok: boolean }>('/api/auth/login', {
+      method: 'POST',
+      body: JSON.stringify({ password }),
+    }),
+
+  logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
+
   listFiles: () => request<{ files: SourceFile[] }>('/api/files'),
   getFile: (id: number) => request<FileDetail>(`/api/files/${id}`),
   listAccounts: () => request<{ accounts: AccountSummary[] }>('/api/accounts'),

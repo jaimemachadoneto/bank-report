@@ -14,7 +14,8 @@
     "build": "pnpm -r build",
     "dev": "concurrently -k -n server,web -c cyan,magenta \"pnpm --filter @bank-report/server dev\" \"pnpm --filter @bank-report/web dev\"",
     "check:no-pii": "tsx tools/check-no-pii.ts",
-    "fixtures:bless": "vitest run --update"
+    "fixtures:bless": "vitest run --update",
+    "hash-password": "tsx tools/hash-password.ts"
   },
   "devDependencies": {
     "@eslint/js": "^9.18.0",

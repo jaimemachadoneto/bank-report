@@ -126,6 +126,16 @@ export const en = {
       `You are assigning a card statement to ${accountName}, which does not look like a card account. If that account already receives the card settlements, the amounts would be counted twice.`,
   },
 
+  login: {
+    subtitle: 'Sign in to continue.',
+    password: 'Password',
+    signIn: 'Sign in',
+    signingIn: 'Signing in',
+    signOut: 'Sign out',
+    failed: 'That password is not right.',
+    expired: 'Your session ended. Sign in again.',
+  },
+
   push: {
     title: 'Send to Actual',
     preparing: 'Asking Actual what it will do',
