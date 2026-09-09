@@ -66,8 +66,36 @@ describe('matchRows', () => {
     expect(result.filter((r) => r.actualTxnId === 'a1')).toHaveLength(1);
   });
 
-  it('calls it ambiguous rather than guessing when two candidates tie', () => {
+  it('takes either of two indistinguishable candidates rather than asking', () => {
+    // Same amount, same day, same payee: the two are interchangeable, so
+    // choosing one is arbitrary, not a guess.
     const result = matchRows([row({ id: 1 })], [actual({ id: 'a1' }), actual({ id: 'a2' })]);
+    expect(result[0]!.state).toBe('matched');
+    expect(['a1', 'a2']).toContain(result[0]!.actualTxnId);
+  });
+
+  it('pairs identical rows one-to-one with identical Actual transactions', () => {
+    // The real 'OP.NET Orden Permanente -150.00' pair. Both are in the budget
+    // and both should say so, each claiming a different transaction.
+    const result = matchRows(
+      [row({ id: 1 }), row({ id: 2 })],
+      [actual({ id: 'a1' }), actual({ id: 'a2' })],
+    );
+
+    expect(result.map((r) => r.state)).toEqual(['matched', 'matched']);
+    expect(new Set(result.map((r) => r.actualTxnId))).toEqual(new Set(['a1', 'a2']));
+  });
+
+  it('still calls it ambiguous when the tied candidates differ from each other', () => {
+    // Same amount and day, different payees: now the choice decides which
+    // transaction gets our imported_id, so it is a real question.
+    const result = matchRows(
+      [row({ id: 1, conceptRaw: 'PAGO', payeeName: 'PAGO' })],
+      [
+        actual({ id: 'a1', payeeName: 'LIDL', importedPayee: 'COMPRA EN LIDL' }),
+        actual({ id: 'a2', payeeName: 'ALDI', importedPayee: 'COMPRA EN ALDI' }),
+      ],
+    );
     expect(result[0]!.state).toBe('ambiguous');
     expect(result[0]!.actualTxnId).toBeNull();
   });

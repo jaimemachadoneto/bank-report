@@ -62,6 +62,14 @@ export const en = {
     hide: 'Hide',
   },
 
+  row: {
+    skip: 'Skip',
+    include: 'Include',
+    excluded: "Won't be sent",
+    skipTitle: (payee: string) => `Leave "${payee}" out of the send`,
+    includeTitle: (payee: string) => `Send "${payee}" after all`,
+  },
+
   table: {
     caption: 'Statement transactions',
     date: 'Date',

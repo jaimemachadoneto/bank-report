@@ -261,6 +261,13 @@ export class Pipeline {
     for (const iban of statement.ibans) {
       this.repo.learnIdentity({ kind: 'iban', value: iban, accountId, origin: 'learned' });
     }
+    // Self-role PANs too, matching what a manual assignment learns. Without this
+    // a card statement that resolved on its own threw away its strongest
+    // identity token and the next month's export fell back to overlap scoring —
+    // and nothing could recognise 'TRASPASO A <pan>' as pointing at this account.
+    for (const pan of selfPans(statement)) {
+      this.repo.learnIdentity({ kind: 'pan', value: pan, accountId, origin: 'learned' });
+    }
     this.repo.bumpHint('profile_id', statement.profileId, accountId, true);
   }
 

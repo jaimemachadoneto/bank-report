@@ -252,6 +252,17 @@ function FileDetail({
   });
   const verify = useMutation({ mutationFn: () => api.reconcile(id), onSuccess: invalidate });
 
+  // Excluding a row is the one per-row decision that changes what is sent, so it
+  // clears the preview too: a stale add/merge count would be a lie.
+  const setInclude = useMutation({
+    mutationFn: ({ transactionId, include }: { transactionId: number; include: boolean }) =>
+      api.setInclude(transactionId, include),
+    onSuccess: () => {
+      preview.reset();
+      invalidate();
+    },
+  });
+
   if (detail.isLoading || !detail.data) {
     return (
       <div className="space-y-4">
@@ -404,7 +415,17 @@ function FileDetail({
       {transactions.length > 0 && (
         // The table headers name the content, so no section heading above them.
         <section>
-          <TransactionList rows={transactions} candidates={matchCandidates} showStatus={compared} />
+          <TransactionList
+            rows={transactions}
+            candidates={matchCandidates}
+            showStatus={compared}
+            onToggleInclude={
+              compared
+                ? (row) => setInclude.mutate({ transactionId: row.id, include: !row.include })
+                : undefined
+            }
+            busyRowId={setInclude.isPending ? setInclude.variables.transactionId : null}
+          />
         </section>
       )}
 

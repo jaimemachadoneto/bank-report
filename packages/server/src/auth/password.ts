@@ -39,7 +39,18 @@ function maxmem(n: number, r: number): number {
   return 128 * n * r * 2;
 }
 
-/** Self-describing, so the parameters can change without invalidating old hashes. */
+/**
+ * Self-describing, so the parameters can change without invalidating old hashes.
+ *
+ * Separated by '.' rather than the '$' that bcrypt and argon2 use. A '$' in an
+ * env file is expanded by the shell the moment anyone sources it — `$65536`
+ * becomes nothing — and the same is true of docker-compose interpolation. The
+ * result is a silently mangled hash and a password that can never match. '.'
+ * cannot occur in base64, so it separates just as unambiguously and survives
+ * every path this value travels.
+ */
+const SEPARATOR = '.';
+
 export function formatHash(salt: Buffer, derived: Buffer, params = PARAMS): string {
   return [
     'scrypt',
@@ -48,7 +59,7 @@ export function formatHash(salt: Buffer, derived: Buffer, params = PARAMS): stri
     params.p,
     salt.toString('base64'),
     derived.toString('base64'),
-  ].join('$');
+  ].join(SEPARATOR);
 }
 
 export async function hashPassword(password: string): Promise<string> {
@@ -65,7 +76,7 @@ export async function hashPassword(password: string): Promise<string> {
  * secret locks the app rather than opening it.
  */
 export async function verifyPassword(password: string, stored: string): Promise<boolean> {
-  const parts = stored.split('$');
+  const parts = stored.split(SEPARATOR);
   if (parts.length !== 6 || parts[0] !== 'scrypt') return false;
 
   const N = Number(parts[1]);

@@ -1,11 +1,18 @@
 #!/usr/bin/env tsx
 /**
- * Scans every *tracked* file for personal financial data and fails the build.
- * A grep gate catches the realistic mistake — someone re-adding a real export —
- * far better than discipline does.
+ * Scans for personal financial data and fails the build.
+ *
+ * Tracked files, *and* files that are untracked but not ignored — because those
+ * are one `git add -A` away from being tracked, and by the time the gate saw
+ * them the data would already be committed. That is not hypothetical: `.data/`
+ * was anchored to the repo root while the dev server's cwd is packages/server,
+ * so a full copy of the real Actual budget sat unignored in the tree with
+ * nothing complaining.
+ *
+ * A grep gate catches the realistic mistake far better than discipline does.
  */
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 
 /** Values that are public test vectors, not anyone's data. */
 const ALLOWED_IBANS = new Set(['ES9121000418450200051332']);
@@ -53,17 +60,35 @@ function luhnValid(digits: string): boolean {
   return sum % 10 === 0;
 }
 
-const trackedFiles = execFileSync('git', ['ls-files', '-z'], { encoding: 'utf8' })
-  .split('\0')
-  .filter(Boolean);
+function gitList(...args: string[]): string[] {
+  return execFileSync('git', [...args, '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+    .split('\0')
+    .filter(Boolean);
+}
+
+const tracked = gitList('ls-files');
+/** Exactly what `git add -A` would newly stage. */
+const stageable = gitList('ls-files', '--others', '--exclude-standard');
+const files = [...tracked, ...stageable];
 
 const violations: string[] = [];
 
-for (const file of trackedFiles) {
+/** Big enough for any source file; past that it is data, and data is the problem. */
+const MAX_SCAN_BYTES = 8 * 1024 * 1024;
+
+for (const file of files) {
   if (file === 'tools/check-no-pii.ts') continue;
 
   let text: string;
   try {
+    if (statSync(file).size > MAX_SCAN_BYTES) {
+      // Don't try to grep a multi-megabyte blob: if something that size is
+      // stageable it is already the wrong kind of file to have here.
+      if (!tracked.includes(file)) {
+        violations.push(`${file}  unignored file of ${statSync(file).size} bytes`);
+      }
+      continue;
+    }
     text = readFileSync(file, 'utf8');
   } catch {
     continue; // unreadable or binary-with-invalid-utf8; nothing greppable
@@ -97,7 +122,7 @@ for (const file of trackedFiles) {
 }
 
 if (violations.length > 0) {
-  console.error('check:no-pii FAILED — personal data found in tracked files:\n');
+  console.error('check:no-pii FAILED — personal data found:\n');
   for (const v of violations) console.error(`  ${v}`);
   console.error(
     `\n${violations.length} violation(s). Real exports belong outside the repo (SAMPLE_DIR).`,
@@ -105,4 +130,6 @@ if (violations.length > 0) {
   process.exit(1);
 }
 
-console.log(`check:no-pii OK — scanned ${trackedFiles.length} tracked files.`);
+console.log(
+  `check:no-pii OK — scanned ${tracked.length} tracked and ${stageable.length} stageable files.`,
+);

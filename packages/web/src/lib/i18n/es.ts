@@ -57,6 +57,14 @@ export const es: Messages = {
     hide: 'Ocultar',
   },
 
+  row: {
+    skip: 'Omitir',
+    include: 'Incluir',
+    excluded: 'No se enviará',
+    skipTitle: (payee: string) => `Dejar "${payee}" fuera del envío`,
+    includeTitle: (payee: string) => `Enviar "${payee}" después de todo`,
+  },
+
   table: {
     caption: 'Movimientos del extracto',
     date: 'Fecha',
