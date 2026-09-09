@@ -3,6 +3,9 @@
 /.data/
 /blobs/
 node_modules/
+.devenv/
+.direnv/
+devenv.local.nix
 dist/
 coverage/
 *.tsbuildinfo

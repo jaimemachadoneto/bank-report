@@ -988,12 +988,17 @@ None of these block starting; each is needed by the milestone shown.
 2. **Is the Actual budget end-to-end encrypted?** (M4) If so a third secret is needed:
    `downloadBudget(syncId, {password})` takes the _file_ encryption password, distinct from the
    server password. Also confirm the budget currency is EUR and there is one budget file.
-3. **Does actual-server use OIDC login rather than a password?** (M4) `init({password})` is a
-   password login; newer actual-server supports OIDC. Confirm a password login still works for API
-   clients, or M4 stalls.
-4. **Is any target account also fed by GoCardless/SimpleFIN?** (M4) If yes, the `strictIdChecking`
-   behaviour means Actual will not dedupe our rows against sync-created ones, so our matcher is the
-   sole gate.
+3. ~~**Does actual-server use OIDC login rather than a password?**~~ (M4) **Answered:**
+   actual-server sits behind a reverse proxy that terminates HTTPS, and login is by password, not
+   OIDC. So `init({ serverURL, password })` is the right call and `ACTUAL_SERVER_URL` is an
+   `https://` URL rather than plain in-cluster http. Two consequences: the proxy must not buffer or
+   time out the initial `downloadBudget`, which takes 30-60 s cold, and if the proxy adds its own
+   auth layer the API client needs to pass it too.
+4. ~~**Is any target account also fed by GoCardless/SimpleFIN?**~~ (M4) **Answered: no.** Every
+   transaction is entered by hand or by this app, so no other importer writes an `imported_id`.
+   The `strictIdChecking` hazard therefore cannot fire in practice: no existing row will carry a
+   competing `imported_id` that blocks our fuzzy match. Our matcher is still the gate by design,
+   but Actual's dedup remains a working backstop rather than a disabled one.
 5. **Is there a separate Actual credit-card account for PAN `…1111`?** (M3) The two Canal
    Financiero files are the two sides of the same €2 800 and €420,75 transfers, so pushing the card
    statement into the checking account double-counts them. If no such account exists, should the
@@ -1022,9 +1027,18 @@ None of these block starting; each is needed by the milestone shown.
    0.18.5 is low here — inputs are your own bank exports, not internet-supplied — but the files do
    arrive from a OneDrive folder, so it is not zero.
 
-8. **`devenv.nix` is untracked** — `base link` excluded it, so the Node pin and tool list will not
-   be committed. Options: `base link --vendor`, accept it as machine-local, or treat the Dockerfile
-   as the reproducible build. Fine either way for a personal project.
+8. ~~**`devenv.nix` is untracked**~~ — **Resolved:** the project was re-linked with
+   `base link bank-report --lang node --vendor`, which copies the shared modules into `devenv/`
+   and lets the repo commit them. `devenv.nix` now imports `./devenv/lang/node.nix` directly and
+   `devenv.local.nix` was removed, since it pointed at the workspace copy and would have imported
+   the same module twice. Refresh the vendored copy by re-running that command; never hand-edit
+   `devenv/`.
+
+   This immediately earned its keep: with the pin committed and the shell actually entered,
+   `better-sqlite3` turned out to have been built against Node 24's ABI
+   (`NODE_MODULE_VERSION 137`) while the pin provides Node 22 (`127`), because every earlier test
+   run had used the system Node outside the shell. Reinstalling inside the shell fixed it. Run the
+   verbs through `devenv shell` — that is the ABI the `node:22` runtime image will have.
 9. **Deletion propagation** (M8): when a row vanishes from a re-export, warn only (my
    recommendation — auto-delete is how import tools destroy budgets), or offer a bulk delete?
 10. **Retention** (M8): keep every raw `.xls` forever (recommended, content-addressed, with a

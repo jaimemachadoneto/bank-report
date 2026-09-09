@@ -3,3 +3,9 @@ dist
 coverage
 pnpm-lock.yaml
 packages/server/test/fixtures
+
+# Vendored from baseProject and machine-local state: not ours to reformat.
+.claude
+.devenv
+.direnv
+devenv
