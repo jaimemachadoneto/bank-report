@@ -91,6 +91,25 @@ export class ActualGateway implements ActualPort {
     return this.ready;
   }
 
+  /**
+   * Runs `fn` with no Actual operation of ours in flight — the same queue every
+   * call goes through, so the local budget cache is not being written by this
+   * process while it is copied off disk.
+   *
+   * Deliberately does not connect: quiescing a gateway nobody has used yet must
+   * not trigger a full budget download. And deliberately best-effort — it holds
+   * off *our* callers, not loot-core's own timers. The authoritative copy of the
+   * budget is the Actual server; this is a second one.
+   */
+  async withQuiescedCache<T>(fn: () => Promise<T>): Promise<T> {
+    const result = this.queue.then(fn);
+    this.queue = result.then(
+      () => undefined,
+      () => undefined,
+    );
+    return result;
+  }
+
   private run<T>(operation: (api: ActualApi) => Promise<T>): Promise<T> {
     const result = this.queue.then(async () => operation(await this.ensureReady()));
     // Keep the chain alive past a rejection, or one error deadlocks every

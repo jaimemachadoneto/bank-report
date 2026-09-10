@@ -52,6 +52,15 @@ spec:
               # In-cluster and plain http on purpose: the gateway terminates TLS
               # for browsers, and this path never leaves the cluster.
               ACTUAL_SERVER_URL: http://actual.selfhosted.svc.cluster.local:5006
+              # Consistent copies inside /data, so the volsync snapshot captures
+              # a VACUUMed database rather than a live WAL. Spelled out rather
+              # than left to the defaults, because a backup schedule is the kind
+              # of thing that should be readable from the manifest.
+              BACKUP_INTERVAL_HOURS: '24'
+              # Two, not a week's worth: volsync snapshots this volume hourly
+              # into kopia and retains 24 hourly / 7 daily, so history lives
+              # there. These are only what that snapshot picks up.
+              BACKUP_KEEP: '2'
             # ACTUAL_SYNC_ID rides along in here rather than as a plain env
             # var. The plan put it in the ConfigMap on the grounds that it is
             # not a credential, but that costs a second place to configure and

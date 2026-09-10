@@ -213,3 +213,66 @@ export const reconcileResultSchema = z.object({
   reopened: z.number().int(),
 });
 export type ReconcileResult = z.infer<typeof reconcileResultSchema>;
+
+export const backupListingSchema = z.object({
+  name: z.string(),
+  kind: z.enum(['database', 'actual-cache', 'replaced']),
+  bytes: z.number().int(),
+  modified: z.string(),
+  /** Only a database copy can be restored; the cache archive is unpacked by hand. */
+  restorable: z.boolean(),
+});
+export type BackupListing = z.infer<typeof backupListingSchema>;
+
+export const candidateSummarySchema = z.object({
+  bytes: z.number().int(),
+  files: z.number().int(),
+  transactions: z.number().int(),
+  pushed: z.number().int(),
+  schemaVersion: z.number().int(),
+});
+export type CandidateSummary = z.infer<typeof candidateSummarySchema>;
+
+/**
+ * A restore is staged, then confirmed, and only applied by the next boot — so
+ * the UI has to be able to show a pending one that survives a page reload.
+ */
+export const pendingRestoreSchema = z.object({
+  status: z.enum(['staged', 'confirmed']),
+  source: z.string(),
+  stagedAt: z.string(),
+  summary: candidateSummarySchema,
+});
+export type PendingRestore = z.infer<typeof pendingRestoreSchema>;
+
+export const backupsResponseSchema = z.object({
+  backups: z.array(backupListingSchema),
+  pending: pendingRestoreSchema.nullable(),
+  /** What restoring would replace, so the confirmation can show both sides. */
+  current: candidateSummarySchema,
+});
+export type BackupsResponse = z.infer<typeof backupsResponseSchema>;
+
+export const restoreRequestSchema = z.object({
+  name: z.string().min(1).max(128),
+});
+
+/**
+ * Enough of the original sheet to point at a column, and no more. The grid is
+ * capped server-side: this is a picker, not a spreadsheet viewer.
+ */
+export const fileGridSchema = z.object({
+  sheetName: z.string(),
+  headerRow: z.number().int().nullable(),
+  /** Row-major, already trimmed to the computed used range. */
+  rows: z.array(z.array(z.string())),
+  truncated: z.boolean(),
+  columnMap: columnMapSchema.nullable(),
+});
+export type FileGrid = z.infer<typeof fileGridSchema>;
+
+export const applyLayoutRequestSchema = z.object({
+  columnMap: columnMapSchema,
+  /** A name for this bank's layout, shown wherever the override is listed. */
+  label: z.string().max(120).nullable().optional(),
+});

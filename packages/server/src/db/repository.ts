@@ -1,5 +1,6 @@
 import type {
   AccountCandidate,
+  ColumnMap,
   Diagnostic,
   DiscardedRow,
   FileStatus,
@@ -57,6 +58,25 @@ interface FileRow {
 
 export class Repository {
   constructor(private readonly db: Db) {}
+
+  /**
+   * The same shape a restore candidate is described in, so the confirmation
+   * screen can put what you have beside what you are about to get.
+   */
+  summarize(): {
+    files: number;
+    transactions: number;
+    pushed: number;
+    schemaVersion: number;
+  } {
+    const count = (sql: string): number => (this.db.prepare(sql).get() as { c: number }).c;
+    return {
+      files: count('SELECT count(*) c FROM source_files'),
+      transactions: count('SELECT count(*) c FROM transactions'),
+      pushed: count("SELECT count(*) c FROM transactions WHERE push_state = 'pushed'"),
+      schemaVersion: this.db.pragma('user_version', { simple: true }) as number,
+    };
+  }
 
   findFileByHash(contentHash: string): { id: number; status: string } | null {
     return (
@@ -509,6 +529,75 @@ export class Repository {
            updated_at = excluded.updated_at`,
       )
       .run(kind, value, accountId, positive ? 1 : 0, positive ? 0 : 1, now());
+  }
+
+  /**
+   * `saveParseResult` already refuses to re-parse over pushed rows. This is the
+   * same fact asked in advance, so the refusal can be a typed answer with a
+   * count in it rather than an exception from three layers down.
+   */
+  pushedRowCount(fileId: number): number {
+    return (
+      this.db
+        .prepare(
+          "SELECT COUNT(*) AS n FROM transactions WHERE file_id = ? AND push_state = 'pushed'",
+        )
+        .get(fileId) as { n: number }
+    ).n;
+  }
+
+  /**
+   * The parse-time layout facts, which the file DTO deliberately does not carry
+   * — every list of files would haul a column map nobody is looking at.
+   */
+  /**
+   * Every stored original the database still refers to, with the age in days of
+   * the file row that refers to it. Both halves of what a purge needs: anything
+   * absent from this map is an orphan, and anything present is subject to
+   * retention.
+   */
+  referencedBlobs(): Map<string, number> {
+    const rows = this.db.prepare('SELECT content_hash, uploaded_at FROM source_files').all() as {
+      content_hash: string;
+      uploaded_at: string;
+    }[];
+
+    const now = Date.now();
+    const referenced = new Map<string, number>();
+    for (const row of rows) {
+      const ageDays = (now - Date.parse(row.uploaded_at)) / 86_400_000;
+      // A hash can be referenced by more than one row only if two rows share
+      // bytes, which the unique index forbids — but take the youngest anyway,
+      // so retention is never decided by the older claim.
+      const existing = referenced.get(row.content_hash);
+      if (existing === undefined || ageDays < existing) {
+        referenced.set(row.content_hash, ageDays);
+      }
+    }
+    return referenced;
+  }
+
+  getLayoutState(
+    fileId: number,
+  ): { headerRow: number | null; columnMap: ColumnMap | null; signature: string | null } | null {
+    const row = this.db
+      .prepare(
+        'SELECT header_row, column_map_json, layout_signature FROM source_files WHERE id = ?',
+      )
+      .get(fileId) as
+      | {
+          header_row: number | null;
+          column_map_json: string | null;
+          layout_signature: string | null;
+        }
+      | undefined;
+    if (!row) return null;
+
+    return {
+      headerRow: row.header_row,
+      columnMap: row.column_map_json ? (JSON.parse(row.column_map_json) as ColumnMap) : null,
+      signature: row.layout_signature,
+    };
   }
 
   getLayoutOverride(signature: string): { columnMap: unknown; dateField: string | null } | null {

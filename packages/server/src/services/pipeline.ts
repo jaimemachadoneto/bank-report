@@ -14,12 +14,25 @@ import {
   type FingerprintedRow,
 } from '../domain/fingerprint.js';
 import { matchRows, type MatcherConfig, type MatchableRow } from '../domain/matcher.js';
+import { SILENT_LOGGER, type Logger } from '../observability/logging.js';
+import type { BlobStore } from './blobs.js';
 import { readWorkbook } from '../parse/raw-workbook.js';
 import { ParseFailedError, selectProfile } from '../parse/registry.js';
 
 export interface PipelineConfig {
   readonly matcher: MatcherConfig;
   readonly detection: DetectionConfig;
+}
+
+/** Reasons a column map cannot be applied, which are answers rather than faults. */
+export class LayoutRefusedError extends Error {
+  constructor(
+    readonly code: 'not_found' | 'not_parsed' | 'no_original' | 'already_pushed',
+    message: string,
+  ) {
+    super(message);
+    this.name = 'LayoutRefusedError';
+  }
 }
 
 export interface IngestResult {
@@ -33,6 +46,12 @@ export class Pipeline {
     private readonly repo: Repository,
     private readonly actual: ActualPort,
     private readonly config: PipelineConfig,
+    private readonly log: Logger = SILENT_LOGGER,
+    /**
+     * Absent, the app behaves exactly as it did before originals were kept —
+     * which is what the parser tests rely on.
+     */
+    private readonly blobs: BlobStore | null = null,
   ) {}
 
   /** Re-uploading identical bytes returns the existing file id and creates nothing. */
@@ -45,6 +64,10 @@ export class Pipeline {
   }): Promise<IngestResult> {
     const existing = this.repo.findFileByHash(input.contentHash);
     if (existing) {
+      this.log.info(
+        { fileId: existing.id, filename: input.filename, status: existing.status },
+        're-upload of identical bytes: kept the existing file',
+      );
       return { fileId: existing.id, duplicate: true, status: existing.status as FileStatus };
     }
 
@@ -56,7 +79,21 @@ export class Pipeline {
       sourceRef: input.sourceRef ?? null,
     });
 
+    // Before parsing, not after: if parsing throws, the file that caused it is
+    // exactly the one worth still having.
+    await this.blobs?.put(input.contentHash, input.bytes);
+
     const status = await this.parseAndResolve(fileId, input.bytes);
+    this.log.info(
+      {
+        fileId,
+        filename: input.filename,
+        byteSize: input.bytes.length,
+        source: input.source,
+        status,
+      },
+      'ingested a file',
+    );
     return { fileId, duplicate: false, status };
   }
 
@@ -88,12 +125,70 @@ export class Pipeline {
             ? error.message
             : String(error);
       this.repo.markParseFailed(fileId, message);
+      // The full trace is on the file row for the UI; the log gets the first
+      // line, which is what makes a recurring failure visible without turning
+      // the pod's output into a dump of every rejected workbook.
+      this.log.warn({ fileId, reason: message.split('\n')[0] }, 'parse failed');
       return 'parse_failed';
     }
 
     this.repo.saveParseResult(fileId, statement, rows, 'parsed');
     this.repo.saveFileIdentifiers(fileId, statement.ibans, selfPans(statement));
     return this.resolveAccount(fileId, statement, rows);
+  }
+
+  /**
+   * The way out of a generic-layout file, which `GENERIC_PROFILE_USED` refuses
+   * to push until someone says what the columns mean.
+   *
+   * Confirming a column map is only useful if the file in front of you can then
+   * be read again with it — otherwise the confirmation applies to the *next*
+   * upload of that layout and never to this one. That is what the stored
+   * original is for.
+   *
+   * The override is keyed by layout signature, so answering once fixes every
+   * past and future file from the same bank.
+   */
+  async applyLayout(
+    fileId: number,
+    columnMap: ColumnMap,
+    label: string | null,
+  ): Promise<FileStatus> {
+    const file = this.repo.getFile(fileId);
+    if (!file) throw new LayoutRefusedError('not_found', `file ${fileId} not found`);
+
+    const signature = this.repo.getLayoutSignature(fileId);
+    if (!signature) {
+      throw new LayoutRefusedError(
+        'not_parsed',
+        'this file has no layout signature yet, so there is nothing to map columns onto',
+      );
+    }
+
+    const bytes = this.blobs === null ? null : await this.blobs.get(file.contentHash);
+    if (!bytes) {
+      throw new LayoutRefusedError(
+        'no_original',
+        'the original file is no longer stored, so it cannot be read again. The next upload of this layout will use the confirmed columns.',
+      );
+    }
+
+    // Re-parsing replaces every row of the file, so rows already in Actual would
+    // lose the ledger entry that says so. saveParseResult refuses this too; here
+    // it can say how many.
+    const pushed = this.repo.pushedRowCount(fileId);
+    if (pushed > 0) {
+      throw new LayoutRefusedError(
+        'already_pushed',
+        `${pushed} of this file's rows are already in Actual, so it cannot be read again from scratch`,
+      );
+    }
+
+    this.repo.saveLayoutOverride(signature, columnMap, label);
+
+    const status = await this.parseAndResolve(fileId, bytes);
+    this.log.info({ fileId, signature, status }, 'reparsed with a confirmed column map');
+    return status;
   }
 
   private async resolveAccount(

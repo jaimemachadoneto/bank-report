@@ -11,6 +11,88 @@ export const es: Messages = {
     processing: 'Procesando',
     uploadFailed: 'No se pudo subir el archivo.',
     language: 'Idioma',
+    dismiss: 'Descartar',
+  },
+
+  backups: {
+    title: 'Copias de seguridad',
+    open: 'Copias',
+    intro:
+      'Cada d\u00eda se escribe una copia coherente de la base de datos de esta aplicaci\u00f3n, para que la instant\u00e1nea del volumen capture algo \u00edntegro y no una base de datos a medio escribir.',
+    empty: 'A\u00fan no se ha hecho ninguna copia.',
+    runNow: 'Copiar ahora',
+    backedUp: 'Copia hecha',
+    running: 'Copiando',
+    download: 'Descargar',
+    restore: 'Restaurar',
+    kind: {
+      database: 'Base de datos',
+      'actual-cache': 'Cach\u00e9 de Actual',
+      replaced: 'Sustituida por una restauraci\u00f3n',
+    },
+    cacheHint:
+      'Esto se desempaqueta a mano. Borrar /data/actual vuelve a descargar el presupuesto.',
+    now: 'Ahora',
+    counts: (files: number, transactions: number) =>
+      `${files} ${files === 1 ? 'extracto' : 'extractos'}, ${transactions} ${transactions === 1 ? 'movimiento' : 'movimientos'}`,
+    pushed: (n: number) => `${n} ya enviados a Actual`,
+    uploadTitle: 'Restaurar desde un archivo',
+    uploadHint: 'Una base de datos descargada de aqu\u00ed, o guardada en otro sitio.',
+    uploadChoose: 'Elegir un archivo',
+    pendingTitle: 'Hay una restauraci\u00f3n esperando tu confirmaci\u00f3n',
+    pendingFrom: (source: string) => `Desde ${source}`,
+    pendingNothingChanged: 'Todav\u00eda no ha cambiado nada.',
+    pendingAfter: 'Despu\u00e9s de restaurar',
+    pendingKept:
+      'La aplicaci\u00f3n se reinicia para aplicarlo. La base de datos actual se guarda como copia, as\u00ed que se puede deshacer.',
+    confirm: 'Restaurar y reiniciar',
+    cancel: 'Cancelar',
+    confirmed:
+      'Reiniciando para aplicar la restauraci\u00f3n. Recarga la p\u00e1gina en un momento.',
+    refused: {
+      not_a_database: 'Ese archivo no es una base de datos SQLite.',
+      corrupt: 'SQLite indica que este archivo est\u00e1 da\u00f1ado.',
+      wrong_schema:
+        'Esa base de datos no viene de esta aplicaci\u00f3n, o viene de una versi\u00f3n m\u00e1s nueva.',
+      none_staged: 'No hay nada esperando a restaurarse.',
+      not_found: 'Esa copia ya no est\u00e1.',
+    },
+    failed: 'No ha funcionado.',
+  },
+
+  layout: {
+    title: 'Confirma las columnas',
+    body: 'Ning\u00fan formato de banco conocido encaj\u00f3 con este archivo, as\u00ed que las columnas se han adivinado. Conf\u00edrmalas una vez y todos los archivos de este banco se leer\u00e1n igual, incluido este.',
+    open: 'Confirmar las columnas',
+    sheet: (name: string) => `Hoja "${name}"`,
+    truncated: 'Se muestran solo las primeras filas.',
+    column: (n: number) => `Columna ${n + 1}`,
+    roles: {
+      booked: 'Fecha',
+      value: 'Fecha valor',
+      concept: 'Concepto',
+      amount: 'Importe',
+      debit: 'Cargo',
+      credit: 'Abono',
+      balance: 'Saldo',
+    },
+    unused: 'Sin usar',
+    labelLabel: 'Nombra este formato',
+    labelHint: 'Opcional. Se muestra donde aparezca esta confirmaci\u00f3n.',
+    needsDateAndAmount:
+      'Hace falta una columna de fecha y o bien un importe, o bien cargo y abono.',
+    apply: 'Confirmar y volver a leer',
+    applying: 'Leyendo de nuevo',
+    downloadOriginal: 'Descargar el original',
+    refused: {
+      not_found: 'Ese archivo ya no est\u00e1.',
+      not_parsed: 'Este archivo no se ha le\u00eddo lo suficiente como para asignarle columnas.',
+      no_original:
+        'El archivo original ya no se conserva, as\u00ed que no se puede volver a leer. La pr\u00f3xima subida de este formato usar\u00e1 las columnas que confirmes.',
+      already_pushed:
+        'Parte de este archivo ya est\u00e1 en Actual, as\u00ed que no se puede volver a leer desde cero.',
+    },
+    applied: 'Le\u00eddo de nuevo con tus columnas',
   },
 
   inbox: {

@@ -14,6 +14,35 @@ const schema = z.object({
   DETECT_ACCEPT_SCORE: z.coerce.number().default(0.65),
   DETECT_MARGIN: z.coerce.number().default(0.15),
 
+  /**
+   * Consistent copies of app.db (and the Actual cache) inside DATA_DIR, so the
+   * cluster's volume backup captures something restorable rather than a live
+   * WAL. 0 turns it off.
+   */
+  BACKUP_INTERVAL_HOURS: z.coerce.number().nonnegative().default(24),
+  /** Defaults to <DATA_DIR>/backups, which is resolved at startup. */
+  BACKUP_DIR: z.string().optional(),
+  /**
+   * Low on purpose. These copies exist so the cluster's hourly volume snapshot
+   * has something consistent to capture; that snapshot is what actually retains
+   * history. Keeping a week of them locally would pay for the same data twice.
+   */
+  BACKUP_KEEP: z.coerce.number().int().positive().default(2),
+
+  /**
+   * The original uploaded files, kept content-addressed. This is what makes a
+   * generic-layout file recoverable — its columns can be confirmed and the file
+   * read again — and what makes a parser bug reproducible.
+   */
+  BLOB_DIR: z.string().optional(),
+  /**
+   * 0 keeps originals forever, which is the default: three banks is a thin
+   * basis for a parser and the originals are what make a fourth debuggable.
+   * Above 0, an original is deleted this many days after its file was uploaded.
+   * Orphans are always collected regardless.
+   */
+  BLOB_RETENTION_DAYS: z.coerce.number().nonnegative().default(0),
+
   // Absent, the app runs against the in-memory port instead. That is a
   // supported mode, not a degraded one: everything except the push itself
   // behaves identically, which is what makes the app demoable with no secrets.
@@ -65,6 +94,14 @@ export function actualCredentials(config: Config): ActualCredentials | null {
     syncId: ACTUAL_SYNC_ID!,
     dataDir: config.ACTUAL_DATA_DIR,
   };
+}
+
+export function backupDir(config: Config): string {
+  return config.BACKUP_DIR ?? `${config.DATA_DIR}/backups`;
+}
+
+export function blobDir(config: Config): string {
+  return config.BLOB_DIR ?? `${config.DATA_DIR}/blobs`;
 }
 
 export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {

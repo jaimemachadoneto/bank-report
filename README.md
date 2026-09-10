@@ -79,7 +79,9 @@ Milestones **M0–M4 are done**.
   a serializing mutex, because that API is a process-global singleton built for
   one-shot scripts.
 
-**Not done:** M8 polish.
+**M8 is half done.** The operability half has landed — see below. What is left
+is the UI polish (reduced-motion pass, mobile sheets, error toasts) and blob
+retention, which is also what unblocks a generic-layout file ever being pushed.
 
 **M6 (OneDrive) was dropped** on 2026-09-09 — statements arrive by dropping them
 on the page, which is the flow everything was already built around. That leaves
@@ -156,8 +158,50 @@ publishes to GHCR only if they pass, and `deploy/` holds the manifests to copy
 into the home-ops GitOps repository — Flux, the bjw-s `app-template` chart, an
 `ExternalSecret` from 1Password, and a Gateway API route rather than an Ingress.
 
-### Next: M8
+### M8, so far
 
-Polish and operability — reduced-motion pass, mobile sheets, skeletons, error
-toasts, a backup job, blob retention, correlation-id logging, and a smaller
-runtime image.
+**Correlation ids.** Every request gets one, on every log line it produces and
+back to the client as `x-request-id`. An inbound header is adopted when it is a
+short opaque token and replaced otherwise, so it cannot forge log lines.
+Background work carries its own — `boot_…`, `backup_…` — rather than none.
+
+**A backup job, with restore.** Every 24 hours, `VACUUM INTO` for `app.db` and a
+tar of the Actual cache taken with this app's own Actual calls quiesced, into
+`/data/backups`, keeping two of each. Not a replacement for the cluster's volume
+backup: it is what gives that backup something consistent to capture, rather
+than a live WAL.
+
+The Backups screen lists them, takes one on demand, and downloads one — which is
+the only easy way to get a file off that volume, because the distroless image
+has no `tar` and so `kubectl cp` cannot work. It also restores, from a listed
+backup or from a database you upload.
+
+**Restoring never swaps a file under the running process.** A candidate is
+validated — integrity check, expected tables, the same forward-only migration
+rule boot enforces — and _staged_; confirming marks it and stops the process;
+the swap happens on the next boot before SQLite is opened. An unrelated restart
+never applies a staged restore, and the database being replaced is kept as
+`replaced-<stamp>.db`, so a restore can itself be undone. `docs/deploy.md` has
+the by-hand procedure for when the app will not start.
+
+**A distroless runtime image.** `gcr.io/distroless/nodejs22-debian12:nonroot` —
+no shell, no package manager. Verified to boot read-only as uid 2000 with
+`better-sqlite3` loading and the first backup landing.
+
+**UI polish.** A reduced-motion pass — Motion is configured to honour the
+preference and the two Tailwind animation utilities follow, while colour
+transitions and the spinner stay, because a hover that changes colour is not
+motion and a frozen spinner reads as a hang. Error toasts, for outcomes whose
+subject is not on screen; a push refusal still lives beside the button it
+explains. And the `Explain` popover becomes a bottom sheet on a phone, where
+there is no hover and no room to float a panel beside its trigger.
+
+**The originals are kept**, content-addressed under their sha256, with
+`BLOB_RETENTION_DAYS` to bound that and orphan collection that runs regardless.
+
+**A generic-layout file can now be pushed.** That was open question 12: the
+generic parser quarantines its own output until someone confirms the column map,
+but the confirmation could only ever affect the _next_ upload, because the bytes
+were gone. With the original retained, confirming the columns re-reads the file
+in front of you — and because the override is keyed by layout signature,
+answering once fixes every file from that bank, past and future.

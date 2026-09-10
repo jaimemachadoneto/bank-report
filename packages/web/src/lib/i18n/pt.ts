@@ -11,6 +11,87 @@ export const pt: Messages = {
     processing: 'A processar',
     uploadFailed: 'Não foi possível carregar o ficheiro.',
     language: 'Idioma',
+    dismiss: 'Dispensar',
+  },
+
+  backups: {
+    title: 'C\u00f3pias de seguran\u00e7a',
+    open: 'C\u00f3pias',
+    intro:
+      'Todos os dias \u00e9 escrita uma c\u00f3pia coerente da base de dados desta aplica\u00e7\u00e3o, para que o instant\u00e2neo do volume capture algo \u00edntegro em vez de uma base de dados a meio de uma escrita.',
+    empty: 'Ainda n\u00e3o foi feita nenhuma c\u00f3pia.',
+    runNow: 'Copiar agora',
+    backedUp: 'Cópia feita',
+    running: 'A copiar',
+    download: 'Descarregar',
+    restore: 'Restaurar',
+    kind: {
+      database: 'Base de dados',
+      'actual-cache': 'Cache do Actual',
+      replaced: 'Substitu\u00edda por um restauro',
+    },
+    cacheHint:
+      'Isto desempacota-se \u00e0 m\u00e3o. Apagar /data/actual volta a descarregar o or\u00e7amento.',
+    now: 'Agora',
+    counts: (files: number, transactions: number) =>
+      `${files} ${files === 1 ? 'extrato' : 'extratos'}, ${transactions} ${transactions === 1 ? 'movimento' : 'movimentos'}`,
+    pushed: (n: number) => `${n} j\u00e1 enviados para o Actual`,
+    uploadTitle: 'Restaurar a partir de um ficheiro',
+    uploadHint: 'Uma base de dados descarregada daqui, ou guardada noutro lado.',
+    uploadChoose: 'Escolher um ficheiro',
+    pendingTitle: 'H\u00e1 um restauro \u00e0 espera da tua confirma\u00e7\u00e3o',
+    pendingFrom: (source: string) => `De ${source}`,
+    pendingNothingChanged: 'Ainda n\u00e3o mudou nada.',
+    pendingAfter: 'Depois de restaurar',
+    pendingKept:
+      'A aplica\u00e7\u00e3o reinicia para aplicar isto. A base de dados atual fica guardada como c\u00f3pia, por isso d\u00e1 para desfazer.',
+    confirm: 'Restaurar e reiniciar',
+    cancel: 'Cancelar',
+    confirmed: 'A reiniciar para aplicar o restauro. Recarrega a p\u00e1gina daqui a pouco.',
+    refused: {
+      not_a_database: 'Esse ficheiro n\u00e3o \u00e9 uma base de dados SQLite.',
+      corrupt: 'O SQLite indica que este ficheiro est\u00e1 danificado.',
+      wrong_schema:
+        'Essa base de dados n\u00e3o veio desta aplica\u00e7\u00e3o, ou veio de uma vers\u00e3o mais recente.',
+      none_staged: 'N\u00e3o h\u00e1 nada \u00e0 espera de ser restaurado.',
+      not_found: 'Essa c\u00f3pia j\u00e1 n\u00e3o existe.',
+    },
+    failed: 'N\u00e3o resultou.',
+  },
+
+  layout: {
+    title: 'Confirma as colunas',
+    body: 'Nenhum formato de banco conhecido encaixou neste ficheiro, por isso as colunas foram adivinhadas. Confirma-as uma vez e todos os ficheiros deste banco ser\u00e3o lidos da mesma forma, incluindo este.',
+    open: 'Confirmar as colunas',
+    sheet: (name: string) => `Folha "${name}"`,
+    truncated: 'A mostrar apenas as primeiras linhas.',
+    column: (n: number) => `Coluna ${n + 1}`,
+    roles: {
+      booked: 'Data',
+      value: 'Data-valor',
+      concept: 'Descri\u00e7\u00e3o',
+      amount: 'Montante',
+      debit: 'D\u00e9bito',
+      credit: 'Cr\u00e9dito',
+      balance: 'Saldo',
+    },
+    unused: 'Sem uso',
+    labelLabel: 'D\u00e1 um nome a este formato',
+    labelHint: 'Opcional. Aparece onde esta confirma\u00e7\u00e3o for listada.',
+    needsDateAndAmount:
+      '\u00c9 precisa uma coluna de data e ou um montante, ou d\u00e9bito e cr\u00e9dito.',
+    apply: 'Confirmar e ler de novo',
+    applying: 'A ler de novo',
+    downloadOriginal: 'Descarregar o original',
+    refused: {
+      not_found: 'Esse ficheiro j\u00e1 n\u00e3o existe.',
+      not_parsed: 'Este ficheiro n\u00e3o foi lido o suficiente para lhe atribuir colunas.',
+      no_original:
+        'O ficheiro original j\u00e1 n\u00e3o est\u00e1 guardado, por isso n\u00e3o pode ser lido de novo. O pr\u00f3ximo carregamento deste formato usar\u00e1 as colunas que confirmares.',
+      already_pushed:
+        'Parte deste ficheiro j\u00e1 est\u00e1 no Actual, por isso n\u00e3o pode ser lido de raiz.',
+    },
+    applied: 'Lido de novo com as tuas colunas',
   },
 
   inbox: {

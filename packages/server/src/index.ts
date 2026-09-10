@@ -2,18 +2,42 @@ import { join } from 'node:path';
 import { buildApp } from './app.js';
 import { FakeActual } from './actual/fake.js';
 import { ActualGateway } from './actual/gateway.js';
-import { actualCredentials, loadConfig } from './config.js';
+import { actualCredentials, backupDir, blobDir, loadConfig } from './config.js';
 import { openDatabase } from './db/index.js';
 import { Repository } from './db/repository.js';
 import { DEFAULT_DETECTION_CONFIG } from './domain/account-detection.js';
 import { DEFAULT_MATCHER_CONFIG } from './domain/matcher.js';
+import {
+  bootstrapLogger,
+  correlated,
+  newCorrelationId,
+  runWithCorrelationId,
+  type Logger,
+} from './observability/logging.js';
+import { BackupService } from './services/backup.js';
+import { BlobStore } from './services/blobs.js';
+import { applyPendingRestore } from './services/restore.js';
 import { Pipeline } from './services/pipeline.js';
-import { PushService } from './services/push.js';
+import { DEFAULT_PUSH_CONFIG, PushService } from './services/push.js';
 import { seedDemoBudget } from './actual/demo-seed.js';
 
 const config = loadConfig();
+
+// Before anything opens SQLite, which is the whole point: a confirmed restore
+// is a file rename against a database no process is holding.
+await applyPendingRestore(config.DATA_DIR, backupDir(config), bootstrapLogger());
+
 const db = openDatabase(join(config.DATA_DIR, 'app.db'));
 const repo = new Repository(db);
+
+// Bound late, because buildApp needs the services and the services need the
+// logger. Every line through here picks up the ambient correlation id, so a
+// push logs under the same id as the request that asked for it.
+const log: Logger = correlated({
+  info: (detail, message) => app.log.info(detail, message),
+  warn: (detail, message) => app.log.warn(detail, message),
+  error: (detail, message) => app.log.error(detail, message),
+});
 
 // With no credentials the app runs against the in-memory port that reimplements
 // Actual's reconcile semantics, so the whole product except the push itself
@@ -22,42 +46,97 @@ const credentials = actualCredentials(config);
 const gateway = credentials
   ? new ActualGateway({
       ...credentials,
-      // Bound late on purpose: nothing calls into the gateway before boot ends.
-      log: (message, detail) => app.log.info(detail ?? {}, message),
+      log: (message, detail) => log.info(detail ?? {}, message),
     })
   : null;
 const actual = gateway ?? seedDemoBudget(new FakeActual());
 
-const pipeline = new Pipeline(repo, actual, {
-  matcher: {
-    ...DEFAULT_MATCHER_CONFIG,
-    toleranceDays: config.MATCH_TOLERANCE_DAYS,
-    acceptScore: config.MATCH_ACCEPT_SCORE,
-    margin: config.MATCH_MARGIN,
+// The originals, kept content-addressed. Without these a generic-layout file
+// can never be pushed: its columns can be confirmed, but the file in front of
+// the user cannot be read again with them.
+const blobs = new BlobStore(blobDir(config));
+
+const pipeline = new Pipeline(
+  repo,
+  actual,
+  {
+    matcher: {
+      ...DEFAULT_MATCHER_CONFIG,
+      toleranceDays: config.MATCH_TOLERANCE_DAYS,
+      acceptScore: config.MATCH_ACCEPT_SCORE,
+      margin: config.MATCH_MARGIN,
+    },
+    detection: {
+      ...DEFAULT_DETECTION_CONFIG,
+      acceptScore: config.DETECT_ACCEPT_SCORE,
+      margin: config.DETECT_MARGIN,
+      toleranceDays: config.MATCH_TOLERANCE_DAYS,
+    },
   },
-  detection: {
-    ...DEFAULT_DETECTION_CONFIG,
-    acceptScore: config.DETECT_ACCEPT_SCORE,
-    margin: config.DETECT_MARGIN,
-    toleranceDays: config.MATCH_TOLERANCE_DAYS,
-  },
+  log,
+  blobs,
+);
+
+const push = new PushService(repo, actual, DEFAULT_PUSH_CONFIG, log);
+
+// Annotated because the options refer back to `backups.purge`, and inference
+// cannot close that loop on its own.
+const backups: BackupService = new BackupService({
+  db,
+  // No gateway means no local budget cache to archive, and nothing that would
+  // be writing one.
+  ...(gateway
+    ? {
+        actualDataDir: config.ACTUAL_DATA_DIR,
+        quiesce: <T>(fn: () => Promise<T>) => gateway.withQuiescedCache(fn),
+      }
+    : { actualDataDir: null }),
+  dataDir: config.DATA_DIR,
+  backupDir: backupDir(config),
+  keep: config.BACKUP_KEEP,
+  blobs,
+  referencedBlobs: () => repo.referencedBlobs(),
+  blobRetentionDays: config.BLOB_RETENTION_DAYS,
+  onBackupComplete: (): Promise<void> => backups.purge(),
+  log,
+  // 0 turns the schedule off; start() then does nothing and the endpoints still
+  // work, so a manual backup is always available.
+  intervalMs: config.BACKUP_INTERVAL_HOURS * 60 * 60 * 1000,
+  firstRunDelayMs: 60_000,
 });
 
-const push = new PushService(repo, actual);
-const app = buildApp({ config, repo, actual, pipeline, push });
+const app = buildApp({
+  config,
+  repo,
+  actual,
+  pipeline,
+  push,
+  backups,
+  blobs,
+  // Kubernetes restarts the pod, which is what applies a confirmed restore.
+  // Outside a supervisor this just stops, and the docs say so.
+  restart: () => void shutdown('restore'),
+});
+
+backups.start();
 
 // A process killed mid-push leaves a file in 'pushing' holding a lease nobody
 // will release. Reconciling is read-only against Actual, so booting into it is
-// safe even when the previous crash had nothing to do with pushing.
-void push
-  .recoverInterruptedPushes()
-  .then((recovered) => {
-    if (recovered.length > 0) app.log.warn({ recovered }, 'reconciled interrupted pushes');
-  })
-  .catch((error: unknown) => app.log.error(error, 'push recovery failed'));
+// safe even when the previous crash had nothing to do with pushing. It runs
+// under its own correlation id rather than none, so the lines it emits group
+// together instead of arriving unattributed.
+void runWithCorrelationId(newCorrelationId('boot'), () =>
+  push
+    .recoverInterruptedPushes()
+    .then((recovered) => {
+      if (recovered.length > 0) log.warn({ recovered }, 'reconciled interrupted pushes');
+    })
+    .catch((error: unknown) => log.error({ error: String(error) }, 'push recovery failed')),
+);
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down');
+  backups.shutdown();
   await app.close();
   await gateway?.shutdown();
   db.close();

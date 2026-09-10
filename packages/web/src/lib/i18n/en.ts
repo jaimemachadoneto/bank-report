@@ -16,6 +16,85 @@ export const en = {
     processing: 'Processing',
     uploadFailed: 'The file could not be uploaded.',
     language: 'Language',
+    dismiss: 'Dismiss',
+  },
+
+  backups: {
+    title: 'Backups',
+    open: 'Backups',
+    intro:
+      'A consistent copy of this app\u2019s database is written every day, so the cluster\u2019s volume snapshot has something whole to capture rather than a database mid-write.',
+    empty: 'No backup has been taken yet.',
+    runNow: 'Back up now',
+    backedUp: 'Backup written',
+    running: 'Backing up',
+    download: 'Download',
+    restore: 'Restore',
+    kind: {
+      database: 'Database',
+      'actual-cache': 'Actual cache',
+      replaced: 'Replaced by a restore',
+    },
+    cacheHint: 'Unpack this by hand. Deleting /data/actual re-downloads the budget instead.',
+    now: 'Now',
+    counts: (files: number, transactions: number) =>
+      `${files} ${files === 1 ? 'statement' : 'statements'}, ${transactions} ${transactions === 1 ? 'transaction' : 'transactions'}`,
+    pushed: (n: number) => `${n} already sent to Actual`,
+    uploadTitle: 'Restore from a file',
+    uploadHint: 'A database downloaded from here, or kept somewhere else.',
+    uploadChoose: 'Choose a database file',
+    pendingTitle: 'A restore is waiting for you to confirm it',
+    pendingFrom: (source: string) => `From ${source}`,
+    pendingNothingChanged: 'Nothing has changed yet.',
+    pendingAfter: 'After restoring',
+    pendingKept:
+      'The app restarts to apply this. The database you have now is kept as a backup, so it can be undone.',
+    confirm: 'Restore and restart',
+    cancel: 'Cancel',
+    confirmed: 'Restarting to apply the restore. Reload the page in a moment.',
+    refused: {
+      not_a_database: 'That file is not a SQLite database.',
+      corrupt: 'SQLite reports that this file is damaged.',
+      wrong_schema: 'That database did not come from this app, or came from a newer version of it.',
+      none_staged: 'There is nothing waiting to be restored.',
+      not_found: 'That backup is no longer there.',
+    },
+    failed: 'That did not work.',
+  },
+
+  layout: {
+    title: 'Confirm the columns',
+    body: 'No bank-specific layout matched this file, so the columns were guessed. Confirm them once and every file from this bank will be read the same way — including this one.',
+    open: 'Confirm the columns',
+    sheet: (name: string) => `Sheet "${name}"`,
+    truncated: 'Showing the first rows only.',
+    column: (n: number) => `Column ${n + 1}`,
+    roles: {
+      booked: 'Date',
+      value: 'Value date',
+      concept: 'Description',
+      amount: 'Amount',
+      debit: 'Paid out',
+      credit: 'Paid in',
+      balance: 'Balance',
+    },
+    unused: 'Not used',
+    labelLabel: 'Name this layout',
+    labelHint: 'Optional. Shown wherever this confirmation is listed.',
+    needsDateAndAmount:
+      'A date column and either an amount, or both paid-in and paid-out, are required.',
+    apply: 'Confirm and read again',
+    applying: 'Reading again',
+    downloadOriginal: 'Download the original',
+    refused: {
+      not_found: 'That file is no longer there.',
+      not_parsed: 'This file has not been read far enough to map columns onto.',
+      no_original:
+        'The original file is no longer stored, so it cannot be read again. The next upload of this layout will use the columns you confirm.',
+      already_pushed:
+        'Some of this file is already in Actual, so it cannot be read again from scratch.',
+    },
+    applied: 'Read again with your columns',
   },
 
   inbox: {

@@ -47,7 +47,16 @@ RUN pnpm --filter @bank-report/server deploy --prod --legacy /prod/server \
   && cd /prod/server \
   && node --input-type=module -e "import { FILE_STATUSES } from '@bank-report/shared'; if (!FILE_STATUSES.includes('consolidated')) process.exit(1);"
 
-FROM node:22-bookworm-slim AS runtime
+# Nothing in the final image can create a directory, so /data is prepared here.
+RUN install -d /empty-data
+
+# Distroless: node and its libraries, no shell, no package manager, no busybox.
+# It is debian12/glibc and node 22 exactly like the build stage above, which is
+# what lets the better-sqlite3 binary compiled there load here unchanged.
+#
+# The nonroot variant, even though USER below overrides it: if that line is ever
+# lost, the image still does not start as root.
+FROM gcr.io/distroless/nodejs22-debian12:nonroot AS runtime
 WORKDIR /app
 
 ENV NODE_ENV=production \
@@ -61,8 +70,9 @@ COPY --from=build /src/packages/web/dist ./web
 
 # 2000 matches the fsGroup the cluster runs these workloads under, so the
 # persistent volume is writable without a chown init container.
-RUN install -d -o 2000 -g 2000 /data
+COPY --from=build --chown=2000:2000 /empty-data /data
 USER 2000:2000
 
 EXPOSE 3000
-CMD ["node", "dist/index.js"]
+# The image's entrypoint is already node, so this is the script and nothing else.
+CMD ["dist/index.js"]

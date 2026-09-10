@@ -5,6 +5,7 @@ import * as XLSX from 'xlsx';
 import { FakeActual } from '../src/actual/fake.js';
 import type { ImportOptions, ImportResult, ImportTransaction } from '../src/actual/port.js';
 import { buildApp } from '../src/app.js';
+import { testBackups } from './support.js';
 import { loadConfig } from '../src/config.js';
 import { migrate } from '../src/db/migrate.js';
 import { Repository } from '../src/db/repository.js';
@@ -89,7 +90,12 @@ function harness(batchSize = 2): Harness {
   const push = new PushService(repo, actual, { batchSize, leaseMs: 60_000 });
   const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'fatal' } as NodeJS.ProcessEnv);
 
-  return { app: buildApp({ config, repo, actual, pipeline, push }), actual, repo, push };
+  return {
+    app: buildApp({ config, repo, actual, pipeline, push, backups: testBackups(db) }),
+    actual,
+    repo,
+    push,
+  };
 }
 
 async function upload(app: FastifyInstance, bytes: Buffer, filename = 'statement.xls') {

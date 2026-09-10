@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import * as XLSX from 'xlsx';
 import { FakeActual } from '../src/actual/fake.js';
 import { buildApp } from '../src/app.js';
+import { testBackups } from './support.js';
 import { loadConfig } from '../src/config.js';
 import { migrate } from '../src/db/migrate.js';
 import { Repository } from '../src/db/repository.js';
@@ -77,7 +78,11 @@ function harness(seed?: (a: FakeActual) => void): Harness {
   });
   const config = loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'fatal' } as NodeJS.ProcessEnv);
   const push = new PushService(repo, actual);
-  return { app: buildApp({ config, repo, actual, pipeline, push }), actual, repo };
+  return {
+    app: buildApp({ config, repo, actual, pipeline, push, backups: testBackups(db) }),
+    actual,
+    repo,
+  };
 }
 
 async function upload(app: FastifyInstance, bytes: Buffer, filename = 'statement.xls') {

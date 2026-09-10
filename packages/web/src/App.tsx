@@ -1,9 +1,12 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useState } from 'react';
+import { BackupsPanel } from './components/BackupsPanel.js';
+import { useToast } from './components/Toasts.js';
 import { DropOverlay, useDocumentDrop } from './components/DropOverlay.js';
 import { DropZone } from './components/DropZone.js';
 import { LanguagePicker } from './components/LanguagePicker.js';
+import { LayoutPicker } from './components/LayoutPicker.js';
 import { LoginScreen } from './components/LoginScreen.js';
 import { NeedsAccountPanel } from './components/NeedsAccountPanel.js';
 import { PushPanel } from './components/PushPanel.js';
@@ -25,11 +28,12 @@ import { formatDate } from './lib/format.js';
 import { useI18n } from './lib/i18n/index.js';
 import { canPush, canVerify, needsAttention, statusView } from './lib/status.js';
 
-type View = { name: 'inbox' } | { name: 'file'; id: number };
+type View = { name: 'inbox' } | { name: 'file'; id: number } | { name: 'backups' };
 
 export function App() {
   const [view, setView] = useState<View>({ name: 'inbox' });
   const { t } = useI18n();
+  const toast = useToast();
   const queryClient = useQueryClient();
 
   // Gates everything below. `required: false` means no password is configured,
@@ -61,6 +65,9 @@ export function App() {
   const upload = useMutation({
     mutationFn: api.upload,
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ['files'] }),
+    // The file it is about never made it into the list, so there is nowhere on
+    // the page for this to live.
+    onError: (error) => toast.show('danger', `${t.app.uploadFailed} ${String(error)}`),
   });
 
   const onFiles = useCallback(
@@ -94,15 +101,20 @@ export function App() {
 
       <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-sm">
         <div className="mx-auto flex h-12 max-w-3xl items-center gap-3 px-4 sm:px-6">
-          {view.name === 'file' ? (
+          {view.name === 'inbox' ? (
+            <span className="text-sm font-semibold tracking-tight">{t.app.name}</span>
+          ) : (
             <Button variant="ghost" size="sm" onClick={() => setView({ name: 'inbox' })}>
               ← {t.app.back}
             </Button>
-          ) : (
-            <span className="text-sm font-semibold tracking-tight">{t.app.name}</span>
           )}
 
           <div className="ml-auto flex items-center gap-1">
+            {view.name !== 'backups' && (
+              <Button variant="ghost" size="sm" onClick={() => setView({ name: 'backups' })}>
+                {t.backups.open}
+              </Button>
+            )}
             <LanguagePicker />
             {auth.data?.required === true && (
               <Button variant="ghost" size="sm" onClick={() => signOut.mutate()}>
@@ -120,16 +132,18 @@ export function App() {
       </header>
 
       <main className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-6">
-        {upload.isError && (
-          <div className="mb-6">
-            <Notice tone="danger">
-              {t.app.uploadFailed} {String(upload.error)}
-            </Notice>
-          </div>
-        )}
-
         <AnimatePresence mode="wait">
-          {view.name === 'inbox' ? (
+          {view.name === 'backups' ? (
+            <motion.div
+              key="backups"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+            >
+              <BackupsPanel />
+            </motion.div>
+          ) : view.name === 'inbox' ? (
             <motion.div
               key="inbox"
               initial={{ opacity: 0 }}
@@ -411,6 +425,16 @@ function FileDetail({
             </Notice>
           ))}
         </section>
+      )}
+
+      {/*
+        The one blocking diagnostic that has a way out. Everything else here is
+        a statement of fact about the file; this one is a question, so it gets
+        the answer next to it rather than an explanation of why the button is
+        disabled.
+      */}
+      {file.diagnostics.some((d) => d.code === 'GENERIC_PROFILE_USED') && (
+        <LayoutPicker fileId={file.id} />
       )}
 
       {transactions.length > 0 && (

@@ -1,6 +1,7 @@
 import type { PushPreview, PushPreviewRow, PushResult, ReconcileResult } from '@bank-report/shared';
 import type { ActualPort, ImportOptions, ImportTransaction } from '../actual/port.js';
 import type { AttemptedRow, PushCandidate, Repository } from '../db/repository.js';
+import { SILENT_LOGGER, type Logger } from '../observability/logging.js';
 
 export interface PushConfig {
   /** Actual handles far more, but a smaller batch bounds what one crash costs. */
@@ -52,6 +53,7 @@ export class PushService {
     private readonly repo: Repository,
     private readonly actual: ActualPort,
     private readonly config: PushConfig = DEFAULT_PUSH_CONFIG,
+    private readonly log: Logger = SILENT_LOGGER,
   ) {}
 
   /**
@@ -109,6 +111,11 @@ export class PushService {
       requested: candidates.length,
       dryRun: false,
     });
+
+    // The only thing this app does that changes someone's budget, so it gets a
+    // line on the way in as well as on the way out: a run that never reaches
+    // 'push finished' is the signature of the crash reconcilePushRun repairs.
+    this.log.info({ fileId, accountId, runId, requested: candidates.length }, 'push started');
 
     let added = 0;
     let merged = 0;
@@ -170,6 +177,10 @@ export class PushService {
           this.repo.setPushState(ids, 'failed');
           failed += batch.length;
           errors.push(String(error));
+          this.log.error(
+            { runId, batchId, rows: ids.length, error: String(error) },
+            'push batch threw: stopping the run',
+          );
           break; // Stop rather than hammer a server that just refused us.
         }
       }
@@ -182,6 +193,10 @@ export class PushService {
           await this.actual.sync();
         } catch (error) {
           errors.push(`sync failed: ${String(error)}`);
+          this.log.error(
+            { runId, added, merged, error: String(error) },
+            'wrote to the local budget but the sync to the server failed',
+          );
         }
       }
     } finally {
@@ -197,6 +212,11 @@ export class PushService {
       updated: merged,
       errors,
     });
+
+    this.log.info(
+      { fileId, runId, status, requested: candidates.length, added, merged, failed },
+      'push finished',
+    );
 
     return { fileId, runId, status, requested: candidates.length, added, merged, failed, errors };
   }

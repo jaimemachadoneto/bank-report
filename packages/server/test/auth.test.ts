@@ -3,6 +3,7 @@ import type { FastifyInstance } from 'fastify';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { FakeActual } from '../src/actual/fake.js';
 import { buildApp } from '../src/app.js';
+import { testBackups } from './support.js';
 import { hashPassword, verifyPassword } from '../src/auth/password.js';
 import { SESSION_COOKIE, SESSION_MAX_AGE_MS } from '../src/auth/session.js';
 import { loadConfig } from '../src/config.js';
@@ -40,7 +41,14 @@ function harness(env: Record<string, string> = {}): FastifyInstance {
     ...env,
   } as NodeJS.ProcessEnv);
 
-  return buildApp({ config, repo, actual, pipeline, push: new PushService(repo, actual) });
+  return buildApp({
+    config,
+    repo,
+    actual,
+    pipeline,
+    push: new PushService(repo, actual),
+    backups: testBackups(db),
+  });
 }
 
 function secureHarness(env: Record<string, string> = {}): FastifyInstance {

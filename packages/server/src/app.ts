@@ -1,18 +1,23 @@
 import { createHash } from 'node:crypto';
-import { existsSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { createReadStream, createWriteStream, existsSync } from 'node:fs';
+import { rm, stat } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
+import { pipeline } from 'node:stream/promises';
 import fastifyCookie from '@fastify/cookie';
 import fastifyHelmet from '@fastify/helmet';
 import fastifyMultipart from '@fastify/multipart';
 import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import {
+  applyLayoutRequestSchema,
   loginRequestSchema,
   resolveAccountRequestSchema,
+  restoreRequestSchema,
   setIncludeRequestSchema,
 } from '@bank-report/shared';
-import Fastify, { type FastifyInstance, type FastifyReply } from 'fastify';
+import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import type { ActualPort } from './actual/port.js';
+import { readWorkbook } from './parse/raw-workbook.js';
 import { verifyPassword } from './auth/password.js';
 import {
   clearSession,
@@ -23,10 +28,18 @@ import {
 } from './auth/session.js';
 import { authEnabled, type Config } from './config.js';
 import type { Repository } from './db/repository.js';
+import {
+  acceptedCorrelationId,
+  newCorrelationId,
+  runWithCorrelationId,
+} from './observability/logging.js';
 import { addDays, toIsoDate } from '@bank-report/shared';
 import { DEFAULT_TRANSFER_CONFIG, detectTransfers } from './domain/transfers.js';
-import type { Pipeline } from './services/pipeline.js';
+import type { BackupService } from './services/backup.js';
+import type { BlobStore } from './services/blobs.js';
+import { LayoutRefusedError, type Pipeline } from './services/pipeline.js';
 import { PushRefusedError, type PushService } from './services/push.js';
+import { RestoreRefusedError } from './services/restore.js';
 
 export interface AppDeps {
   readonly config: Config;
@@ -34,6 +47,15 @@ export interface AppDeps {
   readonly actual: ActualPort;
   readonly pipeline: Pipeline;
   readonly push: PushService;
+  readonly backups: BackupService;
+  /** Absent when originals are not retained; the layout escape hatch needs them. */
+  readonly blobs?: BlobStore;
+  /**
+   * How the process ends once a restore is confirmed. Injected because a test
+   * must not take the runner down with it, and because "restart" is a property
+   * of the deployment — Kubernetes brings the pod back, `pnpm dev` does not.
+   */
+  readonly restart?: () => void;
 }
 
 /** A refusal is a fact about the file, not a server fault, so it gets a status. */
@@ -45,15 +67,57 @@ const REFUSAL_STATUS: Record<PushRefusedError['code'], number> = {
   push_in_progress: 409,
 };
 
+/** Same idea for a restore: a rejected candidate is an answer, not a fault. */
+const RESTORE_STATUS: Record<RestoreRefusedError['code'], number> = {
+  not_a_database: 415,
+  corrupt: 422,
+  wrong_schema: 422,
+  none_staged: 409,
+  not_found: 404,
+};
+
+/** Bigger than an upload of statements: this one is a whole database. */
+const RESTORE_UPLOAD_LIMIT = 256 * 1024 * 1024;
+
+/** Reasons a column map is refused, which are answers rather than faults. */
+const LAYOUT_STATUS: Record<LayoutRefusedError['code'], number> = {
+  not_found: 404,
+  not_parsed: 409,
+  no_original: 409,
+  already_pushed: 409,
+};
+
+/** A picker needs the top of the sheet, not all of it. */
+const GRID_ROW_LIMIT = 40;
+const GRID_COL_LIMIT = 24;
+
 /** No listen call, so app.inject() drives the real app in tests. */
 export function buildApp(deps: AppDeps): FastifyInstance {
   const app = Fastify({
     logger: { level: deps.config.LOG_LEVEL },
+    // Every log line for a request carries the same id, and the client gets it
+    // back on the response, so a screenshot of a failed upload is enough to
+    // find the request in the pod logs. Set through logController rather than
+    // the top-level requestIdLogLabel, which fastify@6 removes.
+    logController: new LogController({ requestIdLogLabel: 'correlationId' }),
+    // Taken over rather than left to Fastify's own header handling, which would
+    // trust the header verbatim.
+    requestIdHeader: false,
+    genReqId: (req) =>
+      acceptedCorrelationId(req.headers['x-request-id']) ?? newCorrelationId('req'),
     // Behind an Ingress, so req.ip must be the real client for rate limiting.
     // This is exactly why absolute URLs are built from PUBLIC_BASE_URL and never
     // from Host or X-Forwarded-Host.
     trustProxy: true,
     bodyLimit: 16 * 1024 * 1024,
+  });
+
+  // The callback form, deliberately: calling done() *inside* the scope is what
+  // puts the rest of the request lifecycle in it, so a service logging three
+  // awaits deep still comes out under this id. The async form cannot do that.
+  app.addHook('onRequest', (req, reply, done) => {
+    reply.header('x-request-id', req.id);
+    runWithCorrelationId(req.id, done);
   });
 
   app.register(fastifyMultipart, { limits: { fileSize: 16 * 1024 * 1024, files: 10 } });
@@ -205,6 +269,9 @@ export function buildApp(deps: AppDeps): FastifyInstance {
     };
   });
 
+  registerLayout(app, deps);
+  registerBackups(app, deps);
+
   app.get('/api/identities', async () => ({
     identities: deps.repo.listIdentitiesWithNames(),
   }));
@@ -225,6 +292,177 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   }
 
   return app;
+}
+
+/**
+ * The way out of a generic-layout file.
+ *
+ * `GENERIC_PROFILE_USED` blocks the push of a file whose columns were guessed,
+ * and until the original bytes were kept there was no way out of that at all:
+ * confirming a column map could only affect the *next* upload of the layout,
+ * never the file the user was looking at.
+ */
+function registerLayout(app: FastifyInstance, deps: AppDeps): void {
+  // The original, for a bug report or for keeping a copy. Not a backup: it is
+  // one statement, exactly as the bank produced it.
+  app.get('/api/files/:id/raw', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const file = deps.repo.getFile(id);
+    if (!file) return reply.code(404).send({ error: 'not found' });
+
+    const bytes = deps.blobs ? await deps.blobs.get(file.contentHash) : null;
+    if (!bytes) return reply.code(409).send({ error: 'the original is no longer stored' });
+
+    return reply
+      .header('content-type', 'application/vnd.ms-excel')
+      .header('content-disposition', `attachment; filename="${sanitizeFilename(file.filename)}"`)
+      .send(bytes);
+  });
+
+  // The sheet as text, so the user can see which column is which and say so.
+  app.get('/api/files/:id/grid', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const file = deps.repo.getFile(id);
+    if (!file) return reply.code(404).send({ error: 'not found' });
+
+    const bytes = deps.blobs ? await deps.blobs.get(file.contentHash) : null;
+    if (!bytes) return reply.code(409).send({ error: 'the original is no longer stored' });
+
+    const wb = readWorkbook(bytes);
+    const rows = wb.grid
+      .slice(0, GRID_ROW_LIMIT)
+      .map((row) => row.slice(0, GRID_COL_LIMIT).map(cellText));
+    const layout = deps.repo.getLayoutState(id);
+
+    return {
+      sheetName: wb.sheetName,
+      headerRow: layout?.headerRow ?? null,
+      rows,
+      truncated: wb.grid.length > GRID_ROW_LIMIT,
+      columnMap: layout?.columnMap ?? null,
+    };
+  });
+
+  app.post('/api/files/:id/layout', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const parsed = applyLayoutRequestSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+    }
+
+    try {
+      const status = await deps.pipeline.applyLayout(
+        id,
+        parsed.data.columnMap,
+        parsed.data.label ?? null,
+      );
+      return { status, file: deps.repo.getFile(id), transactions: deps.repo.getTransactions(id) };
+    } catch (error) {
+      if (error instanceof LayoutRefusedError) {
+        return reply
+          .code(LAYOUT_STATUS[error.code])
+          .send({ error: error.message, code: error.code });
+      }
+      throw error;
+    }
+  });
+}
+
+/** Cells arrive as whatever SheetJS made of them; the picker only needs to read them. */
+function cellText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  return String(value).slice(0, 80);
+}
+
+/** The filename came from an upload, and it is going into a header. */
+function sanitizeFilename(name: string): string {
+  return name.replace(/[^A-Za-z0-9._-]/g, '_').slice(0, 100) || 'statement.xls';
+}
+
+/**
+ * Backups, and the staged half of a restore.
+ *
+ * Nothing here can replace the live database. Restoring is a two-step: stage a
+ * validated candidate, then confirm it, and the swap itself happens on the next
+ * boot before SQLite is opened. That is what keeps the destructive step away
+ * from a process that is holding the file.
+ */
+function registerBackups(app: FastifyInstance, deps: AppDeps): void {
+  const { backups, repo } = deps;
+
+  app.get('/api/backups', async () => ({
+    backups: await backups.list(),
+    pending: await backups.pending(),
+    current: { bytes: 0, ...repo.summarize() },
+  }));
+
+  app.post('/api/backups', async (_req, reply) =>
+    refusableRestore(reply, async () => {
+      const result = await backups.run();
+      return { db: result.db.path, actual: result.actual?.path ?? null };
+    }),
+  );
+
+  // The only practical way to get a file off this volume: the runtime image is
+  // distroless, so it has no tar binary and `kubectl cp` cannot work.
+  app.get('/api/backups/:name', async (req, reply) =>
+    refusableRestore(reply, async () => {
+      const name = (req.params as { name: string }).name;
+      const path = backups.resolve(name);
+      const { size } = await stat(path);
+
+      return reply
+        .header('content-type', 'application/octet-stream')
+        .header('content-disposition', `attachment; filename="${name}"`)
+        .header('content-length', String(size))
+        .send(createReadStream(path));
+    }),
+  );
+
+  app.post('/api/backups/restore', async (req, reply) =>
+    refusableRestore(reply, async () => {
+      const parsed = restoreRequestSchema.safeParse(req.body);
+      if (!parsed.success) {
+        return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+      }
+      return { pending: await backups.stageExisting(parsed.data.name) };
+    }),
+  );
+
+  app.post('/api/backups/upload', async (req, reply) =>
+    refusableRestore(reply, async () => {
+      const part = await req.file({ limits: { fileSize: RESTORE_UPLOAD_LIMIT } });
+      if (!part) return reply.code(400).send({ error: 'no file uploaded' });
+
+      // Streamed to disk rather than buffered: a database is not a thing to
+      // hold in memory beside a budget that already fills most of the pod.
+      const temporary = join(deps.config.DATA_DIR, 'restore-upload.tmp');
+      await pipeline(part.file, createWriteStream(temporary));
+
+      if (part.file.truncated) {
+        await rm(temporary, { force: true });
+        return reply.code(413).send({ error: 'that file is larger than a restore may be' });
+      }
+
+      return { pending: await backups.stageUpload(temporary, part.filename) };
+    }),
+  );
+
+  app.delete('/api/backups/restore', async (_req, reply) =>
+    refusableRestore(reply, async () => ({ cancelled: await backups.cancel() })),
+  );
+
+  // Confirming does not restore anything. It marks the staged candidate and
+  // ends the process; the next boot applies it before opening the database.
+  app.post('/api/backups/restore/confirm', async (_req, reply) =>
+    refusableRestore(reply, async () => {
+      const pending = await backups.confirm();
+      // After the response, or the client never learns it was accepted.
+      const restart = deps.restart;
+      if (restart) reply.raw.on('close', () => setTimeout(restart, 100));
+      return { pending };
+    }),
+  );
 }
 
 /**
@@ -354,6 +592,22 @@ function isAllowedOrigin(origin: string, config: Config): boolean {
     return new URL(origin).origin === new URL(config.PUBLIC_BASE_URL).origin;
   } catch {
     return false;
+  }
+}
+
+async function refusableRestore<T>(
+  reply: FastifyReply,
+  run: () => Promise<T>,
+): Promise<T | FastifyReply> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof RestoreRefusedError) {
+      return reply
+        .code(RESTORE_STATUS[error.code])
+        .send({ error: error.message, code: error.code });
+    }
+    throw error;
   }
 }
 

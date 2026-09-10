@@ -2,6 +2,8 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { DESKTOP, useMediaQuery } from '../lib/useMediaQuery.js';
+import { Sheet } from './Sheet.js';
 
 const PANEL_WIDTH = 288;
 const GAP = 8;
@@ -10,12 +12,16 @@ const EDGE = 8;
 /**
  * An explanation attached to a status badge.
  *
- * Opens on hover and on keyboard focus, and toggles on click so it is reachable
- * on touch, where hover does not exist.
+ * On a pointer device it opens on hover and on keyboard focus, and pins on
+ * click.
  *
  * The panel renders in a portal with fixed positioning: the desktop transaction
  * table is an overflow-x-auto scroll container, which would otherwise clip an
  * absolutely positioned child.
+ *
+ * On a phone none of that applies — there is no hover, and a 288px panel beside
+ * a tap target on a 390px screen has nowhere to go — so the same content opens
+ * as a bottom sheet instead.
  */
 export function Explain({
   label,
@@ -26,6 +32,7 @@ export function Explain({
   children: ReactNode;
   title: string;
 }) {
+  const desktop = useMediaQuery(DESKTOP);
   const [open, setOpen] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [position, setPosition] = useState<{ top: number; left: number } | null>(null);
@@ -52,15 +59,15 @@ export function Explain({
   }, []);
 
   useLayoutEffect(() => {
-    if (!open) return;
+    if (!open || !desktop) return;
     // Twice: once to mount and measure, once to place with the real height.
     place();
     const frame = requestAnimationFrame(place);
     return () => cancelAnimationFrame(frame);
-  }, [open, place]);
+  }, [open, desktop, place]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !desktop) return;
     // Anchored to the viewport, so it must follow scroll and resize.
     const onMove = () => place();
     window.addEventListener('scroll', onMove, true);
@@ -69,10 +76,10 @@ export function Explain({
       window.removeEventListener('scroll', onMove, true);
       window.removeEventListener('resize', onMove);
     };
-  }, [open, place]);
+  }, [open, desktop, place]);
 
   useEffect(() => {
-    if (!pinned) return;
+    if (!pinned || !desktop) return;
     const close = () => {
       setPinned(false);
       setOpen(false);
@@ -89,19 +96,22 @@ export function Explain({
       document.removeEventListener('mousedown', onDown);
       document.removeEventListener('keydown', onKey);
     };
-  }, [pinned]);
+  }, [pinned, desktop]);
 
   return (
     <>
       <button
         ref={triggerRef}
         type="button"
-        aria-describedby={open ? id : undefined}
+        // Only on desktop: on a phone the described element is the sheet, which
+        // names itself with aria-label, and this id belongs to a tooltip that
+        // is not rendered at all.
+        aria-describedby={desktop && open ? id : undefined}
         aria-expanded={open}
-        onMouseEnter={() => setOpen(true)}
-        onMouseLeave={() => !pinned && setOpen(false)}
-        onFocus={() => setOpen(true)}
-        onBlur={() => !pinned && setOpen(false)}
+        onMouseEnter={() => desktop && setOpen(true)}
+        onMouseLeave={() => desktop && !pinned && setOpen(false)}
+        onFocus={() => desktop && setOpen(true)}
+        onBlur={() => desktop && !pinned && setOpen(false)}
         onClick={() => {
           setPinned((p) => !p);
           setOpen(true);
@@ -111,29 +121,43 @@ export function Explain({
         {label}
       </button>
 
-      {createPortal(
-        <AnimatePresence>
-          {open && position && (
-            <motion.div
-              ref={panelRef}
-              id={id}
-              role="tooltip"
-              initial={{ opacity: 0, y: -4 }}
-              animate={{ opacity: 1, y: 0 }}
-              exit={{ opacity: 0, y: -4 }}
-              transition={{ duration: 0.12 }}
-              style={{ top: position.top, left: position.left, width: PANEL_WIDTH }}
-              className="fixed z-50 rounded-lg border border-line bg-surface p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.18)]"
-            >
-              <p className="text-xs font-semibold text-fg">{title}</p>
-              <div className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-fg-muted">
-                {children}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>,
-        document.body,
+      {!desktop && (
+        <Sheet
+          open={open}
+          title={title}
+          onClose={() => {
+            setPinned(false);
+            setOpen(false);
+          }}
+        >
+          <div className="space-y-2 pb-2 text-sm leading-relaxed text-fg-muted">{children}</div>
+        </Sheet>
       )}
+
+      {desktop &&
+        createPortal(
+          <AnimatePresence>
+            {open && position && (
+              <motion.div
+                ref={panelRef}
+                id={id}
+                role="tooltip"
+                initial={{ opacity: 0, y: -4 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0, y: -4 }}
+                transition={{ duration: 0.12 }}
+                style={{ top: position.top, left: position.left, width: PANEL_WIDTH }}
+                className="fixed z-50 rounded-lg border border-line bg-surface p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.18)]"
+              >
+                <p className="text-xs font-semibold text-fg">{title}</p>
+                <div className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-fg-muted">
+                  {children}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>,
+          document.body,
+        )}
     </>
   );
 }

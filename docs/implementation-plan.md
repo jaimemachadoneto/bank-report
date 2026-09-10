@@ -905,17 +905,121 @@ paths. `kubectl port-forward svc/actual 5006:5006` and
 
 Each ends green on `fmt` → `lint` → `check` → `build`, and each is independently demoable.
 
-| #      | Phase                                                                                                                                                                                                                                                                                                                                 | Credentials |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
-| **M0** | **Guard the data, then scaffold.** Move `input/` out of the repo; tracked `.gitignore`/`.gitattributes`; `check:no-pii`. Then `base link --lang node`, the workspace, tsconfigs, eslint/prettier, the five root scripts, `/healthz`, a React shell with Tailwind and one animated element, the Vite proxy, the prod static-serve path | none        |
-| **M1** | **Thin vertical slice.** Drop a `.xls` → multipart POST → parse **one** layout (`Unknown-2.xls`) → rows in a table. No DB, no Actual, no auth. This kills the riskiest unknown on day one: that BIFF8 parsing of _these_ files works, phantom rows and `D:H` merges included                                                          | none        |
-| **M2** | **Persistence + all three layouts.** Kysely + migrations + the `/data` layout; the profile registry with all three detectors, the generic fallback, `layout_overrides`, and the raw-grid viewer; the balance-chain validator; fingerprinting with the occurrence index; Inbox and History on real data; job queue + SSE               | none        |
-| **M3** | **Matching + account detection against `FakeActual`.** The matcher, the four-tier detector, `needs_account` and its evidence panel, manual override, learned identities and hints, per-row check marks, File detail, the dry-run preview UI. **The last credential-free phase, and it holds most of the product value**               | none        |
-| **M4** | ✅ **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first                         | **Actual**  |
-| **M5** | ✅ **App auth.** Login, signed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                         | none        |
-| ~~M6~~ | ~~**OneDrive.**~~ **Dropped** — see "OneDrive, and why it is not here". The milestone numbers below are left as they are, because they are labels used elsewhere in this document, not an ordering                                                                                                                                    | —           |
-| **M7** | ✅ **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/`, then hand the image tag to your GitOps repo                                                                                                                                                                      | registry    |
-| **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image                                                                                                                               | none        |
+| #         | Phase                                                                                                                                                                                                                                                                                                                                 | Credentials |
+| --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------- |
+| **M0**    | **Guard the data, then scaffold.** Move `input/` out of the repo; tracked `.gitignore`/`.gitattributes`; `check:no-pii`. Then `base link --lang node`, the workspace, tsconfigs, eslint/prettier, the five root scripts, `/healthz`, a React shell with Tailwind and one animated element, the Vite proxy, the prod static-serve path | none        |
+| **M1**    | **Thin vertical slice.** Drop a `.xls` → multipart POST → parse **one** layout (`Unknown-2.xls`) → rows in a table. No DB, no Actual, no auth. This kills the riskiest unknown on day one: that BIFF8 parsing of _these_ files works, phantom rows and `D:H` merges included                                                          | none        |
+| **M2**    | **Persistence + all three layouts.** Kysely + migrations + the `/data` layout; the profile registry with all three detectors, the generic fallback, `layout_overrides`, and the raw-grid viewer; the balance-chain validator; fingerprinting with the occurrence index; Inbox and History on real data; job queue + SSE               | none        |
+| **M3**    | **Matching + account detection against `FakeActual`.** The matcher, the four-tier detector, `needs_account` and its evidence panel, manual override, learned identities and hints, per-row check marks, File detail, the dry-run preview UI. **The last credential-free phase, and it holds most of the product value**               | none        |
+| **M4**    | ✅ **Real Actual.** `actual/gateway.ts` with the serializing mutex, `sync()` discipline, the account mirror including `getNote`, real push with batching and the `push_runs`/`push_batches` ledger, `reconcilePushRun`, and a contract test asserting the fake and the real API agree. Throwaway budget first                         | **Actual**  |
+| **M5**    | ✅ **App auth.** Login, signed cookie, scrypt, rate limit, helmet/CSP, the `/api` guard. Must land before M7 exposes anything                                                                                                                                                                                                         | none        |
+| ~~M6~~    | ~~**OneDrive.**~~ **Dropped** — see "OneDrive, and why it is not here". The milestone numbers below are left as they are, because they are labels used elsewhere in this document, not an ordering                                                                                                                                    | —           |
+| **M7**    | ✅ **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/`, then hand the image tag to your GitOps repo                                                                                                                                                                      | registry    |
+| ✅ **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image — and, falling out of retention, the layout escape hatch that closes open question 12                                         | none        |
+
+**M8's operability half landed first**, because none of it needs a UI review round-trip.
+
+_Correlation ids._ Fastify's own request id, relabelled `correlationId`, taken from an inbound
+`X-Request-Id` when that header is a short opaque token and generated otherwise — an
+attacker-controlled string heading into a log stream is dropped, not trimmed, because a mangled id
+correlates to nothing anyway. It is echoed back on the response, so a screenshot of a failed upload
+locates the request. An `AsyncLocalStorage` carries it below the HTTP layer, which is what lets the
+pipeline and the push service log plainly and still come out traceable.
+
+The first cut used `enterWith` in the `onRequest` hook and the test suite caught it immediately: the
+id escaped the request and stamped everything the surrounding context did next. The hook is now the
+callback form, calling `done()` inside `storage.run`, which is the only shape that scopes the whole
+request lifecycle without leaking past it.
+
+_The backup job._ `VACUUM INTO` for `app.db` and a gzipped tar of the Actual cache, into
+`/data/backups`, keeping two of each and pruning only once both copies land. The point is not
+redundancy with volsync — these files sit on the very volume they would protect. The point is that a
+volume snapshot catches `app.db` live, as three files mid-WAL, which can restore torn; `VACUUM INTO`
+gives volsync one consistent file to capture instead.
+
+Two, and an uncompressed tar, both come from reading what volsync actually does rather than guessing:
+it snapshots this volume hourly into a kopia repository on the NAS, retaining 24 hourly and 7 daily.
+History lives there, so keeping a week locally pays for the same data twice — and kopia chunks by
+content and compresses with zstd, which a gzip stream defeats entirely. The first cut got both of
+these wrong.
+
+The archive goes through the gateway's existing serializing queue, via a `withQuiescedCache` that
+deliberately does not connect — quiescing a gateway nobody has used must not trigger a full budget
+download. It is honestly best-effort: it holds off _our_ calls, not loot-core's own timers. That is
+acceptable precisely because the authoritative copy of the budget is the Actual server, which is
+also why a failed archive is a warning and never costs us the database copy.
+
+_Restore, which the backup job implied and did not have._ A backup nobody has restored is not a
+backup, and the distroless image made the manual route worse: no shell and no `tar` binary means
+`kubectl cp` cannot work either. So the Backups screen downloads, uploads and restores.
+
+The design constraint is that a running process holds `app.db` open, and swapping a file underneath
+it is exactly the kind of operation this app exists not to do. So a restore is staged, not applied:
+the candidate is validated — `PRAGMA integrity_check`, the tables we require, and
+`assertMigrationsCompatible`, which is the boot rule extracted so a candidate can be held to it
+_before_ it becomes the database — then written beside the live one. Confirming rewrites the marker
+to `confirmed` and ends the process. `applyPendingRestore` runs at the top of boot, before
+`openDatabase`, and only then does anything move.
+
+Three details carry the safety. Only `confirmed` is acted on, so a node reboot or an OOM kill leaves
+a staged restore exactly where it was rather than treating it as an instruction. The outgoing
+database is renamed to `replaced-<stamp>.db` rather than deleted, so the destructive operation is
+itself undoable. And `app.db-wal` is removed, because a write-ahead log belonging to the database
+just moved aside would be replayed into its replacement — corruption, not recovery.
+
+That a restored ledger cannot hurt Actual is inherited from M4 rather than added here: `imported_id`
+is content-derived, so re-pushing a row Actual already holds is merged, and `reconcileFile` rebuilds
+our state from Actual's. An older database costs a redundant push and nothing else.
+
+Two bugs the UI found that the schedule alone never would have. The stamp is per-second, and "back
+up now" twice in one second silently renamed the second over the first — a backup disappearing as
+you take it. And once the collision suffix existed, `-` sorting before `.` made the newer of two
+same-second files look older by name, so retention deleted the wrong one; both listing and pruning
+now go by modification time, because age is a property of the file rather than of its name.
+
+_Distroless._ `gcr.io/distroless/nodejs22-debian12:nonroot`: same debian12/glibc and node 22 as the
+build stage, which is what lets the `better-sqlite3` binary compiled there load unchanged. Nothing
+in the final image can create a directory, so `/data` is prepared in the build stage and copied in
+with `--chown=2000:2000`. Verified by actually running it — read-only root filesystem, uid 2000,
+`/readyz` green through the migrations, and the first backup landing on the volume. The cost is that
+`kubectl exec -- sh` is gone; `/nodejs/bin/node -e` replaces it.
+
+_The UI polish._ Motion already honoured `prefers-reduced-motion` through `MotionConfig
+reducedMotion="user"`, so the pass was mostly about the half CSS owns and React cannot see: the two
+Tailwind animation utilities. Skeletons stop breathing; the spinner keeps spinning, deliberately,
+because it is 14px, it does not travel, and it is the only signal that a push is still running —
+the preference asks for less gratuitous movement, not less feedback.
+
+Toasts took a position rather than replacing every inline message. An error that explains why the
+thing in front of you looks the way it does — a push refusal, a blocked file — belongs beside that
+thing and stays there. A toast is for an outcome whose subject is not on screen: an upload that
+failed before the file existed, a backup that was written. Errors are sticky and `role="alert"`;
+successes auto-dismiss and are `role="status"`.
+
+The sheet is the `Explain` popover, which was the one component that genuinely broke on a phone: it
+opens on hover, which touch does not have, and it is a 288px panel looking for somewhere to sit
+beside a tap target on a 390px screen. On small viewports the same content arrives from the bottom
+edge over a backdrop instead. The desktop measuring and anchoring work is skipped entirely there
+rather than computed and ignored.
+
+_Retention, and the escape hatch it unlocks._ Originals are kept content-addressed under their
+sha256, which makes `put` idempotent for free. `BLOB_RETENTION_DAYS` bounds that, and orphan
+collection runs regardless of it — an orphan is bytes no row refers to, which is always safe to
+drop. The purge runs after the backup rather than on its own timer, and in that order on purpose:
+the backup that just ran is the last chance to have captured an original about to be deleted.
+
+**This closes open question 12.** The generic parser quarantines its own output with
+`GENERIC_PROFILE_USED` until the column map is confirmed, and the profile already dropped that
+diagnostic when an override was supplied — the mechanism was there. What was missing was the bytes:
+confirming the columns could only affect the _next_ upload of the layout, never the file the user
+was actually looking at. `POST /api/files/:id/layout` writes the override and re-reads the stored
+original, and because the override is keyed by layout signature, answering once fixes that bank
+everywhere. `saveParseResult` already refused to re-parse over pushed rows; that refusal is now
+also asked in advance, so it can carry a count instead of surfacing as an exception.
+
+The test for this initially proved nothing — it asserted the row count, which the generic profile
+had already produced before the override existed. What it asserts now is that the blocking
+diagnostic is present before and absent after, which is the only thing that actually changed.
 
 **M4 landed without credentials being available**, and that is worth recording as a property of
 the design rather than luck. The gateway is a pure adapter typechecked against the real `@types`;

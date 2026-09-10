@@ -1,5 +1,9 @@
 import type {
   AuthStatus,
+  BackupsResponse,
+  ColumnMap,
+  FileGrid,
+  PendingRestore,
   PushPreview,
   PushResult,
   ReconcileResult,
@@ -130,4 +134,61 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ include }),
     }),
+
+  getGrid: (fileId: number) => request<FileGrid>(`/api/files/${fileId}/grid`),
+
+  rawFileUrl: (fileId: number) => `/api/files/${fileId}/raw`,
+
+  applyLayout: (fileId: number, columnMap: ColumnMap, label: string | null) =>
+    request<FileDetail & { status: string }>(`/api/files/${fileId}/layout`, {
+      method: 'POST',
+      body: JSON.stringify({ columnMap, label }),
+    }),
+
+  listBackups: () => request<BackupsResponse>('/api/backups'),
+
+  runBackup: () =>
+    request<{ db: string; actual: string | null }>('/api/backups', { method: 'POST' }),
+
+  /**
+   * A link, not fetch(). The response is a file, and letting the browser do it
+   * means the download survives navigating away and lands in the usual place.
+   */
+  backupDownloadUrl: (name: string) => `/api/backups/${encodeURIComponent(name)}`,
+
+  stageRestore: (name: string) =>
+    request<{ pending: PendingRestore }>('/api/backups/restore', {
+      method: 'POST',
+      body: JSON.stringify({ name }),
+    }),
+
+  uploadRestore: async (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/backups/upload', { method: 'POST', body: form });
+    if (!response.ok) {
+      const body = await response.text();
+      let code: string | null = null;
+      let message = body || `${response.status} ${response.statusText}`;
+      try {
+        const parsed = JSON.parse(body) as { error?: string; code?: string };
+        code = parsed.code ?? null;
+        message = parsed.error ?? message;
+      } catch {
+        // Already the best message we have.
+      }
+      throw new ApiError(response.status, code, message);
+    }
+    return (await response.json()) as { pending: PendingRestore };
+  },
+
+  cancelRestore: () =>
+    request<{ cancelled: boolean }>('/api/backups/restore', { method: 'DELETE' }),
+
+  /**
+   * The server stops itself once this returns, so the request failing to
+   * complete is a normal outcome rather than an error worth showing.
+   */
+  confirmRestore: () =>
+    request<{ pending: PendingRestore }>('/api/backups/restore/confirm', { method: 'POST' }),
 };

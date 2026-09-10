@@ -3,6 +3,7 @@ import { MotionConfig } from 'motion/react';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.js';
+import { ToastProvider } from './components/Toasts.js';
 import { ApiError } from './lib/api.js';
 import { I18nProvider } from './lib/i18n/I18nProvider.js';
 import './index.css';
@@ -32,7 +33,9 @@ createRoot(root).render(
     <QueryClientProvider client={queryClient}>
       <MotionConfig reducedMotion="user">
         <I18nProvider>
-          <App />
+          <ToastProvider>
+            <App />
+          </ToastProvider>
         </I18nProvider>
       </MotionConfig>
     </QueryClientProvider>

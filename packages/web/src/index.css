@@ -112,3 +112,40 @@ body,
 ::selection {
   background: color-mix(in oklch, var(--color-focus) 26%, transparent);
 }
+
+/*
+ * Reduced motion.
+ *
+ * Everything driven by Motion is already covered by `MotionConfig
+ * reducedMotion="user"` in main.tsx, which drops transform and layout
+ * animations while leaving opacity alone. This is the other half: the two
+ * Tailwind animation utilities, which CSS owns and React does not see.
+ *
+ * Colour transitions stay. A hover that changes colour over 100ms is not motion
+ * and removing it would make the UI feel broken rather than calm.
+ */
+@media (prefers-reduced-motion: reduce) {
+  /* Skeletons stop breathing and simply sit there as placeholders. */
+  .animate-pulse {
+    animation: none;
+  }
+
+  /*
+   * The spinner keeps spinning, deliberately. It is 14px, it does not travel,
+   * and it is the only signal that a push or an upload is still running —
+   * freezing it would turn "working" into "hung". The preference asks for less
+   * gratuitous movement, not for less feedback.
+   */
+
+  /*
+   * Insurance for anything added later: transitions stay, but only on
+   * properties that are not movement.
+   */
+  *,
+  ::before,
+  ::after {
+    transition-property:
+      color, background-color, border-color, text-decoration-color, fill, stroke, opacity,
+      box-shadow;
+  }
+}
