@@ -48,6 +48,8 @@ jobs:
     # Never publish an image whose tests did not pass.
     needs: verify
     if: github.event_name != 'pull_request'
+    outputs:
+      digest: ${{ steps.build.outputs.digest }}
     steps:
       - uses: actions/checkout@v4
 
@@ -72,7 +74,8 @@ jobs:
             type=semver,pattern={{major}}.{{minor}}
             type=sha,format=long,prefix=sha-
 
-      - uses: docker/build-push-action@v6
+      - id: build
+        uses: docker/build-push-action@v6
         with:
           context: .
           # The cluster is amd64-only Talos, so a second architecture would
@@ -83,3 +86,76 @@ jobs:
           labels: ${{ steps.meta.outputs.labels }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # Turn a version bump that reached main into a release. package.json is the
+  # source of truth for the version; this job is only the mechanism that gives
+  # it a tag, so deciding to release stays a line in a pull request rather than
+  # something inferred from commit subjects.
+  release:
+    name: Release
+    runs-on: ubuntu-latest
+    needs: image
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write # create the tag and the release
+      packages: write # add version tags to the published image
+    # Two merges landing together must not both try to create the same tag.
+    concurrency:
+      group: release
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+
+      # Whether the tag exists is the entire question, and it is a question
+      # with one answer whatever the history looks like. Diffing package.json
+      # against the previous commit is the obvious alternative and it is wrong
+      # in three ordinary cases: a squash merge, a re-run of this job, and a
+      # revert that puts an already-released version back.
+      - id: check
+        run: |
+          version="$(jq -r .version package.json)"
+          echo "version=$version" >>"$GITHUB_OUTPUT"
+          if git ls-remote --exit-code --tags origin "refs/tags/v$version" >/dev/null 2>&1; then
+            echo "v$version is already released — nothing to do."
+            echo "release=false" >>"$GITHUB_OUTPUT"
+          else
+            echo "Releasing v$version."
+            echo "release=true" >>"$GITHUB_OUTPUT"
+          fi
+
+      - if: steps.check.outputs.release == 'true'
+        uses: docker/setup-buildx-action@v3
+
+      - if: steps.check.outputs.release == 'true'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      # Promote, never rebuild. imagetools adds tags to the manifest already in
+      # the registry, so 0.2.0, 0.2 and sha-<commit> are three names for one
+      # digest — the digest the tests above actually ran against. A second build
+      # of the same source would be a different image, and the only honest thing
+      # to say about it is that it was never tested.
+      - if: steps.check.outputs.release == 'true'
+        env:
+          VERSION: ${{ steps.check.outputs.version }}
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          docker buildx imagetools create \
+            --tag "$IMAGE:$VERSION" \
+            --tag "$IMAGE:${VERSION%.*}" \
+            "$IMAGE@$DIGEST"
+
+      # Last, so that a failure above leaves no tag behind and re-running the
+      # job is all the recovery there is.
+      - if: steps.check.outputs.release == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+        run: |
+          gh release create "v$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "v$VERSION" \
+            --generate-notes

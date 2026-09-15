@@ -18,14 +18,45 @@ publishes at all.
 
 Tags produced on a push to `main`:
 
-| Tag                            | Use                                        |
-| ------------------------------ | ------------------------------------------ |
-| `main`                         | convenience only. **It moves.**            |
-| `sha-<full commit>`            | immutable, and what the cluster should pin |
-| `<version>`, `<major>.<minor>` | from a `v*` git tag                        |
+| Tag                            | Use                                          |
+| ------------------------------ | -------------------------------------------- |
+| `main`                         | convenience only. **It moves.**              |
+| `sha-<full commit>`            | immutable, and what a one-off deploy can pin |
+| `<version>`, `<major>.<minor>` | a release, and what the cluster should pin   |
 
 `linux/amd64` only, because the cluster is four amd64 Talos nodes. A second
 architecture would double every build for nothing.
+
+### Releasing
+
+The version in `package.json` is the source of truth, and a release is nothing
+more than that version reaching `main`. The `release` job in `ci.yaml` looks for
+the matching `v<version>` tag, and when it does not exist:
+
+1. adds `<version>` and `<major>.<minor>` to the image **already in the
+   registry**, by digest, and
+2. creates the `v<version>` tag and a GitHub release with generated notes.
+
+So releasing is a pull request that bumps the four `package.json` files and
+nothing else to remember. Nothing is rebuilt: the release tags name the same
+digest as the `sha-<commit>` the tests ran against, which a second build of the
+same source would not be.
+
+The job looks for the tag rather than diffing `package.json` against the
+previous commit, because the diff is wrong in three ordinary cases — a squash
+merge, a re-run, and a revert that restores an already-released version — and
+the tag is right in all of them. A push to `main` that does not change the
+version finds its tag and does nothing.
+
+Pushing a `v*` tag by hand still builds and publishes that version, which is the
+way to release a commit that is not the current tip of `main`. It rebuilds
+rather than promotes, so prefer the bump.
+
+Versions are not inferred from commit subjects. This repository does not write
+conventional commits, so release-please and semantic-release would both need
+every commit message to change shape before they could tell a feature from a
+fix — and they would still be guessing at something a person already knows when
+they open the pull request.
 
 ### The package is private, and the cluster has no way to pull it yet
 
@@ -81,11 +112,13 @@ Making the package public is the smaller change and keeps this app looking like
 every other one in the cluster. A pull secret is the right answer if the code
 should stay unpullable.
 
-> **Pin an immutable tag in the HelmRelease.** `deploy/app/helmrelease.yaml`
-> ships with `tag: main` so a first deploy works out of the box, but a cluster
-> tracking a moving tag will silently pick up whatever landed last, at whatever
-> moment a pod happens to restart. Change it to `sha-…` and let Renovate move
-> it deliberately.
+> **Pin a released version in the HelmRelease.** `deploy/app/helmrelease.yaml`
+> pins `tag: 0.2.0`. Do not put `main` back: a cluster tracking a moving tag
+> silently picks up whatever landed last, at whatever moment a pod happens to
+> restart, and because the tag string itself never changes there is no diff for
+> Flux to reconcile — the deploy only moves by accident. A version tag is also
+> the only form Renovate can raise a pull request for; `sha-<commit>` is
+> immutable but nothing can bump it for you.
 
 ## Installing it
 
