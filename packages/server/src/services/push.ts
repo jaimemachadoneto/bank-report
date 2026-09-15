@@ -2,6 +2,7 @@ import type { PushPreview, PushPreviewRow, PushResult, ReconcileResult } from '@
 import type { ActualPort, ImportOptions, ImportTransaction } from '../actual/port.js';
 import type { AttemptedRow, PushCandidate, Repository } from '../db/repository.js';
 import { SILENT_LOGGER, type Logger } from '../observability/logging.js';
+import { TransferService } from './transfers.js';
 
 export interface PushConfig {
   /** Actual handles far more, but a smaller batch bounds what one crash costs. */
@@ -54,6 +55,12 @@ export class PushService {
     private readonly actual: ActualPort,
     private readonly config: PushConfig = DEFAULT_PUSH_CONFIG,
     private readonly log: Logger = SILENT_LOGGER,
+    /**
+     * Sending is also the moment a transfer can be completed, so the two are
+     * one action rather than two buttons: by the time a send finishes, the
+     * second half of a pair is in Actual and the pair can be joined.
+     */
+    private readonly transfers: TransferService = new TransferService(repo, actual, undefined, log),
   ) {}
 
   /**
@@ -87,11 +94,23 @@ export class PushService {
       }
     }
 
+    // What the send will do beyond adding rows, so the confirmation covers it:
+    // linking edits two transactions that are already in the budget.
+    const willLinkTransfers = this.transfers
+      .view(
+        fileId,
+        accountId,
+        this.repo.getTransactions(fileId),
+        new Set(candidates.map((c) => c.id)),
+      )
+      .filter((t) => t.linkState === 'linkable').length;
+
     return {
       fileId: file.id,
       accountId,
       willAdd: rows.filter((r) => r.outcome === 'add').length,
       willMerge: rows.filter((r) => r.outcome === 'merge').length,
+      willLinkTransfers,
       rows,
     };
   }
@@ -120,7 +139,14 @@ export class PushService {
     let added = 0;
     let merged = 0;
     let failed = 0;
+    let linkedTransfers = 0;
     const errors: string[] = [];
+    /**
+     * Kept apart from `errors` on purpose: a pair that could not be joined says
+     * nothing about whether the rows landed, and the file's status is about the
+     * rows. It is still reported, and still written to the run's ledger.
+     */
+    const linkErrors: string[] = [];
 
     try {
       let batchIndex = 0;
@@ -199,6 +225,19 @@ export class PushService {
           );
         }
       }
+
+      // After the rows are in Actual, never before: a pair can only be joined
+      // once both of its legs exist there. A failure here is reported and left
+      // behind — the transactions are in the budget either way, and linking is
+      // re-runnable from the file.
+      try {
+        const result = await this.transfers.link(fileId);
+        linkedTransfers = result.linked;
+        linkErrors.push(...result.errors);
+      } catch (error) {
+        linkErrors.push(`transfer linking failed: ${String(error)}`);
+        this.log.error({ fileId, runId, error: String(error) }, 'transfer linking threw');
+      }
     } finally {
       this.repo.releasePushLease(fileId);
     }
@@ -206,19 +245,39 @@ export class PushService {
     const status = this.repo.finalizeFileStatus(fileId, {
       hadFailure: failed > 0 || errors.length > 0,
     });
+    const allErrors = [...errors, ...linkErrors];
     this.repo.finishPushRun(runId, {
       status: failed > 0 ? 'failed' : 'done',
       added,
       updated: merged,
-      errors,
+      errors: allErrors,
     });
 
     this.log.info(
-      { fileId, runId, status, requested: candidates.length, added, merged, failed },
+      {
+        fileId,
+        runId,
+        status,
+        requested: candidates.length,
+        added,
+        merged,
+        failed,
+        linkedTransfers,
+      },
       'push finished',
     );
 
-    return { fileId, runId, status, requested: candidates.length, added, merged, failed, errors };
+    return {
+      fileId,
+      runId,
+      status,
+      requested: candidates.length,
+      added,
+      merged,
+      failed,
+      linkedTransfers,
+      errors: allErrors,
+    };
   }
 
   /**

@@ -2,11 +2,14 @@ import { mkdirSync } from 'node:fs';
 import type * as ActualApiModule from '@actual-app/api';
 import type {
   ActualAccountInfo,
+  ActualPayee,
   ActualPort,
   ActualTransaction,
   ImportOptions,
   ImportResult,
   ImportTransaction,
+  TransferLeg,
+  TransferLinkOutcome,
   UpdatedPreviewEntry,
 } from './port.js';
 
@@ -44,6 +47,7 @@ interface TransactionRow {
   reconciled: boolean | null;
   is_child: boolean | null;
   tombstone: boolean | null;
+  transfer_id: string | null;
 }
 
 /**
@@ -145,6 +149,17 @@ export class ActualGateway implements ActualPort {
         });
       }
       return accounts;
+    });
+  }
+
+  async getPayees(): Promise<readonly ActualPayee[]> {
+    return this.run(async (api) => {
+      const payees = await api.getPayees();
+      return payees.map((p) => ({
+        id: p.id!,
+        name: p.name,
+        transferAccountId: p.transfer_acct ?? null,
+      }));
     });
   }
 
@@ -251,6 +266,75 @@ export class ActualGateway implements ActualPort {
     await this.run(async (api) => api.deleteTransaction(id));
   }
 
+  /**
+   * Two `updateTransaction` calls, in this order, because Actual's transfer
+   * handler is what does the work and it only ever edits the *other* leg.
+   *
+   * Setting a payee that names an account makes `onUpdate` run
+   * `addTransfer` — which invents a second transaction. Passing `transfer_id`
+   * in the same call takes the `updateTransfer` branch instead, which links
+   * rather than creates. That is the whole trick, and it is why this never
+   * writes a transaction the bank did not send.
+   *
+   * `updateTransfer` also copies the edited leg's notes onto its counterpart,
+   * so the *last* call decides the note the pair carries: the primary leg goes
+   * second, carrying its own note back over the one the first call overwrote.
+   */
+  async linkTransfer(primary: TransferLeg, counterpart: TransferLeg): Promise<TransferLinkOutcome> {
+    return this.run(async (api) => {
+      const { data } = (await api.aqlQuery(
+        transactionFields(
+          api.q('transactions').filter({
+            id: { $oneof: [primary.transactionId, counterpart.transactionId] },
+          }),
+        ),
+      )) as { data: TransactionRow[] };
+
+      const rows = data.map(toActualTransaction);
+      const a = rows.find((t) => t.id === primary.transactionId);
+      const b = rows.find((t) => t.id === counterpart.transactionId);
+
+      if (!a || !b || a.tombstone || b.tombstone) {
+        return { status: 'refused', reason: 'missing_transaction' } as const;
+      }
+      if (a.account !== primary.accountId || b.account !== counterpart.accountId) {
+        return { status: 'refused', reason: 'account_mismatch' } as const;
+      }
+      if (a.transferId !== null || b.transferId !== null) {
+        return { status: 'refused', reason: 'already_transfer' } as const;
+      }
+      if (a.reconciled || b.reconciled) return { status: 'refused', reason: 'reconciled' } as const;
+      if (a.amount !== -b.amount) {
+        return { status: 'refused', reason: 'amounts_not_opposite' } as const;
+      }
+
+      const payees = await api.getPayees();
+      const forPrimary = payees.find((p) => p.transfer_acct === primary.accountId);
+      const forCounterpart = payees.find((p) => p.transfer_acct === counterpart.accountId);
+      if (!forPrimary?.id || !forCounterpart?.id) {
+        return { status: 'refused', reason: 'no_transfer_payee' } as const;
+      }
+
+      await api.updateTransaction(counterpart.transactionId, {
+        payee: forPrimary.id,
+        transfer_id: primary.transactionId,
+      });
+      await api.updateTransaction(primary.transactionId, {
+        payee: forCounterpart.id,
+        transfer_id: counterpart.transactionId,
+        // Only when there is one to restore: the API takes no null here, and a
+        // primary leg with no note leaves the pair carrying the counterpart's,
+        // which is the only note the two of them have.
+        ...(a.notes === null ? {} : { notes: a.notes }),
+      });
+      this.options.log?.('linked a transfer', {
+        primary: primary.transactionId,
+        counterpart: counterpart.transactionId,
+      });
+      return { status: 'linked' } as const;
+    });
+  }
+
   async sync(): Promise<void> {
     await this.run(async (api) => api.sync());
   }
@@ -278,6 +362,7 @@ function transactionFields(query: ReturnType<ActualApi['q']>): ReturnType<Actual
         'reconciled',
         'is_child',
         'tombstone',
+        'transfer_id',
       ])
       // Without this a split parent's children come back too, and an amount-exact
       // query double-counts in both the matcher and the overlap scorer.
@@ -299,6 +384,7 @@ function toActualTransaction(row: TransactionRow): ActualTransaction {
     reconciled: row.reconciled === true,
     isChild: row.is_child === true,
     tombstone: row.tombstone === true,
+    transferId: row.transfer_id,
   };
 }
 
@@ -315,6 +401,7 @@ function fromEntity(entity: {
   reconciled?: boolean;
   is_child?: boolean;
   tombstone?: boolean;
+  transfer_id?: string;
 }): TransactionRow {
   return {
     id: entity.id,
@@ -329,6 +416,7 @@ function fromEntity(entity: {
     reconciled: entity.reconciled ?? null,
     is_child: entity.is_child ?? null,
     tombstone: entity.tombstone ?? null,
+    transfer_id: entity.transfer_id ?? null,
   };
 }
 

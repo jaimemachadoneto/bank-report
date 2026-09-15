@@ -10,10 +10,12 @@ import fastifyRateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import {
   applyLayoutRequestSchema,
+  linkTransfersRequestSchema,
   loginRequestSchema,
   resolveAccountRequestSchema,
   restoreRequestSchema,
   setIncludeRequestSchema,
+  type FileStatus,
 } from '@bank-report/shared';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
 import type { ActualPort } from './actual/port.js';
@@ -33,12 +35,11 @@ import {
   newCorrelationId,
   runWithCorrelationId,
 } from './observability/logging.js';
-import { addDays, toIsoDate } from '@bank-report/shared';
-import { DEFAULT_TRANSFER_CONFIG, detectTransfers } from './domain/transfers.js';
 import type { BackupService } from './services/backup.js';
 import type { BlobStore } from './services/blobs.js';
 import { LayoutRefusedError, type Pipeline } from './services/pipeline.js';
 import { PushRefusedError, type PushService } from './services/push.js';
+import { TransferService } from './services/transfers.js';
 import { RestoreRefusedError } from './services/restore.js';
 
 export interface AppDeps {
@@ -48,6 +49,8 @@ export interface AppDeps {
   readonly pipeline: Pipeline;
   readonly push: PushService;
   readonly backups: BackupService;
+  /** Defaulted rather than required: a test app needs no opinion about it. */
+  readonly transfers?: TransferService;
   /** Absent when originals are not retained; the layout escape hatch needs them. */
   readonly blobs?: BlobStore;
   /**
@@ -56,6 +59,19 @@ export interface AppDeps {
    * of the deployment — Kubernetes brings the pod back, `pnpm dev` does not.
    */
   readonly restart?: () => void;
+}
+
+/** What one uploaded file did, whether or not it worked. */
+interface UploadOutcome {
+  readonly filename: string;
+  readonly fileId: number | null;
+  readonly duplicate: boolean;
+  readonly status: FileStatus | null;
+  readonly rowCount: number;
+  /** What identical bytes were first imported as — often a different name. */
+  readonly previousFilename: string | null;
+  readonly previousUploadedAt: string | null;
+  readonly error: string | null;
 }
 
 /** A refusal is a fact about the file, not a server fault, so it gets a status. */
@@ -122,6 +138,8 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   app.register(fastifyMultipart, { limits: { fileSize: 16 * 1024 * 1024, files: 10 } });
 
+  const transfers = deps.transfers ?? new TransferService(deps.repo, deps.actual);
+
   const secured = authEnabled(deps.config);
   const sessionOptions: SessionOptions = {
     secure: deps.config.COOKIE_SECURE ?? deps.config.NODE_ENV === 'production',
@@ -180,24 +198,62 @@ export function buildApp(deps: AppDeps): FastifyInstance {
       transactions,
       discarded: deps.repo.getDiscarded(id),
       matchCandidates: deps.repo.getMatchCandidates(id),
-      transfers: findTransfers(deps, file.accountId, id, transactions),
+      transfers: transfers.view(id, file.accountId, transactions),
     };
   });
 
+  /**
+   * Every file gets an answer, and one file's answer never costs another's.
+   *
+   * A drop of five statements where the third one throws used to fail the whole
+   * request, so the two that had already landed were reported as a failure and
+   * the two after it were never read at all. An upload that half-happened and
+   * says nothing is the worst outcome available, so each file is caught on its
+   * own and the outcome is named per file.
+   */
   app.post('/api/files', async (req, reply) => {
     const parts = req.files();
-    const results = [];
+    const results: UploadOutcome[] = [];
 
     for await (const part of parts) {
-      const bytes = await part.toBuffer();
-      const contentHash = createHash('sha256').update(bytes).digest('hex');
-      const result = await deps.pipeline.ingest({
-        filename: part.filename,
-        bytes,
-        contentHash,
-        source: 'upload',
-      });
-      results.push({ ...result, filename: part.filename });
+      const filename = part.filename;
+      try {
+        const bytes = await part.toBuffer();
+        const contentHash = createHash('sha256').update(bytes).digest('hex');
+        const result = await deps.pipeline.ingest({
+          filename,
+          bytes,
+          contentHash,
+          source: 'upload',
+        });
+
+        // On identical bytes nothing was created, so the only useful thing to
+        // say is what the file was already imported as, and when — often under
+        // a different name, which is how a second copy usually arrives.
+        const stored = deps.repo.getFile(result.fileId);
+        results.push({
+          filename,
+          fileId: result.fileId,
+          duplicate: result.duplicate,
+          status: result.status,
+          rowCount: stored?.rowCount ?? 0,
+          previousFilename: result.duplicate ? (stored?.filename ?? null) : null,
+          previousUploadedAt: result.duplicate ? (stored?.uploadedAt ?? null) : null,
+          error: null,
+        });
+      } catch (error) {
+        req.log.error({ filename, error: String(error) }, 'ingesting an uploaded file threw');
+        results.push({
+          filename,
+          fileId: null,
+          duplicate: false,
+          status: null,
+          rowCount: 0,
+          previousFilename: null,
+          previousUploadedAt: null,
+          error: error instanceof Error ? error.message : String(error),
+        });
+      }
     }
 
     if (results.length === 0) return reply.code(400).send({ error: 'no files uploaded' });
@@ -244,6 +300,25 @@ export function buildApp(deps: AppDeps): FastifyInstance {
   app.post('/api/files/:id/reconcile', async (req, reply) => {
     const id = Number((req.params as { id: string }).id);
     return refusable(reply, () => deps.push.reconcileFile(id));
+  });
+
+  /**
+   * Makes the detected pairs of one file into real Actual transfers. A send does
+   * this on its own; this is the way to do it for a pair whose other half only
+   * reached Actual later, without re-sending anything.
+   */
+  app.post('/api/files/:id/transfers/link', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const parsed = linkTransfersRequestSchema.safeParse(req.body ?? {});
+    if (!parsed.success) {
+      return reply.code(400).send({ error: 'invalid body', issues: parsed.error.issues });
+    }
+
+    const file = deps.repo.getFile(id);
+    if (!file) return reply.code(404).send({ error: 'not found' });
+    if (!file.accountId) return reply.code(409).send({ error: 'file has no account yet' });
+
+    return transfers.link(id, parsed.data.rowId);
   });
 
   app.post('/api/transactions/:id/include', async (req, reply) => {
@@ -550,38 +625,6 @@ function addApiGuard(app: FastifyInstance, deps: AppDeps, sessionOptions: Sessio
     }
 
     refreshSession(reply, session, sessionOptions);
-  });
-}
-
-/**
- * Computed per request rather than stored: the answer changes the moment the
- * other side's statement is uploaded, and a stale "no counterpart yet" would be
- * worse than none.
- */
-function findTransfers(
-  deps: AppDeps,
-  accountId: string | null,
-  fileId: number,
-  transactions: readonly {
-    id: number;
-    postDate: string;
-    amountCents: number;
-    conceptRaw: string;
-  }[],
-) {
-  if (!accountId || transactions.length === 0) return [];
-
-  const dates = transactions.map((t) => t.postDate).sort();
-  const window = {
-    from: addDays(toIsoDate(dates[0]!), -DEFAULT_TRANSFER_CONFIG.toleranceDays),
-    to: addDays(toIsoDate(dates[dates.length - 1]!), DEFAULT_TRANSFER_CONFIG.toleranceDays),
-  };
-
-  return detectTransfers({
-    accountId,
-    rows: transactions,
-    identities: deps.repo.listIdentitiesWithNames(),
-    counterparts: deps.repo.transferCounterparts(fileId, window.from, window.to),
   });
 }
 

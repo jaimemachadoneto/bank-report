@@ -12,7 +12,7 @@ import { NeedsAccountPanel } from './components/NeedsAccountPanel.js';
 import { PushPanel } from './components/PushPanel.js';
 import { StatementRow } from './components/StatementRow.js';
 import { TransactionList } from './components/TransactionList.js';
-import { TransferNotes } from './components/TransferNotes.js';
+import { TransferNotes, transferRefusalText } from './components/TransferNotes.js';
 import {
   Button,
   Metric,
@@ -26,6 +26,7 @@ import { ApiError, api } from './lib/api.js';
 import { diagnosticText } from './lib/diagnostics.js';
 import { formatDate } from './lib/format.js';
 import { useI18n } from './lib/i18n/index.js';
+import { uploadFeedback } from './lib/upload.js';
 import { canPush, canVerify, needsAttention, statusView } from './lib/status.js';
 
 type View = { name: 'inbox' } | { name: 'file'; id: number } | { name: 'backups' };
@@ -64,7 +65,16 @@ export function App() {
 
   const upload = useMutation({
     mutationFn: api.upload,
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['files'] }),
+    // Every dropped file gets a word back. Re-dropping a file already imported
+    // is the case this exists for: the list is unchanged, the page does not
+    // move, and without this the drop is indistinguishable from one that failed.
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries({ queryKey: ['files'] });
+      for (const outcome of result.uploaded) {
+        const [tone, message] = uploadFeedback(outcome, t);
+        toast.show(tone, message);
+      }
+    },
     // The file it is about never made it into the list, so there is nowhere on
     // the page for this to live.
     onError: (error) => toast.show('danger', `${t.app.uploadFailed} ${String(error)}`),
@@ -239,6 +249,7 @@ function FileDetail({
   }[];
 }) {
   const { t } = useI18n();
+  const toast = useToast();
   const queryClient = useQueryClient();
   const detail = useQuery({ queryKey: ['file', id], queryFn: () => api.getFile(id) });
   const [showDiscarded, setShowDiscarded] = useState(false);
@@ -266,6 +277,20 @@ function FileDetail({
     },
   });
   const verify = useMutation({ mutationFn: () => api.reconcile(id), onSuccess: invalidate });
+
+  // A pair whose other half reached Actual after this file was sent. The send
+  // links what it can on its own; this is the same act, asked for by hand.
+  const link = useMutation({
+    mutationFn: (rowId: number) => api.linkTransfers(id, rowId),
+    onSuccess: (result) => {
+      invalidate();
+      for (const refusal of result.refused) {
+        toast.show('danger', transferRefusalText(refusal.reason, t));
+      }
+      for (const error of result.errors) toast.show('danger', error);
+    },
+    onError: (error) => toast.show('danger', refusalText(error, t)),
+  });
 
   // Excluding a row is the one per-row decision that changes what is sent, so it
   // clears the preview too: a stale add/merge count would be a lie.
@@ -391,6 +416,9 @@ function FileDetail({
       {send.data && (
         <Notice tone={send.data.failed > 0 ? 'warn' : 'neutral'}>
           <p>{t.push.done(send.data.added, send.data.merged)}</p>
+          {send.data.linkedTransfers > 0 && (
+            <p className="mt-1 text-fg-muted">{t.push.linked(send.data.linkedTransfers)}</p>
+          )}
           {send.data.failed > 0 && (
             <p className="mt-1 text-fg-muted">{t.push.partial(send.data.failed)}</p>
           )}
@@ -454,7 +482,12 @@ function FileDetail({
         </section>
       )}
 
-      <TransferNotes transfers={transfers ?? []} rows={transactions} />
+      <TransferNotes
+        transfers={transfers ?? []}
+        rows={transactions}
+        busyRowId={link.isPending ? link.variables : null}
+        onLink={(rowId) => link.mutate(rowId)}
+      />
 
       {notes.length > 0 && (
         <section>

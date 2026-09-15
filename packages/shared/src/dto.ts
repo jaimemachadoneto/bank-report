@@ -169,9 +169,23 @@ export const pushPreviewSchema = z.object({
   accountId: z.string(),
   willAdd: z.number().int(),
   willMerge: z.number().int(),
+  /**
+   * Pairs that become one Actual transfer once this send lands. Counted in the
+   * preview because linking edits two transactions that are already in the
+   * budget, and that is not something to do without saying so first.
+   */
+  willLinkTransfers: z.number().int().default(0),
   rows: z.array(pushPreviewRowSchema),
 });
 export type PushPreview = z.infer<typeof pushPreviewSchema>;
+
+/**
+ * A row id rather than a pair: the server works out what it is half of, so a
+ * request can never ask for two transactions of its own choosing to be joined.
+ */
+export const linkTransfersRequestSchema = z.object({
+  rowId: z.number().int().optional(),
+});
 
 export const setIncludeRequestSchema = z.object({
   include: z.boolean(),
@@ -198,6 +212,8 @@ export const pushResultSchema = z.object({
   added: z.number().int(),
   /** Rows Actual merged into a transaction that already existed. */
   merged: z.number().int(),
+  /** Pairs joined into one Actual transfer after the rows landed. */
+  linkedTransfers: z.number().int().default(0),
   failed: z.number().int(),
   errors: z.array(z.string()),
 });

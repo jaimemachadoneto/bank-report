@@ -24,6 +24,14 @@ export interface MatchCandidate {
   chosen?: boolean;
 }
 
+/**
+ * What stands between a detected pair and a real Actual transfer.
+ *
+ * Both waits — the rows not being in Actual yet, the other statement not having
+ * been uploaded — hold nothing back: the rows are sent either way.
+ */
+export type TransferLinkState = 'linked' | 'linkable' | 'not_in_actual' | 'no_counterpart';
+
 /** A movement between two of the user's own accounts, as the server sees it. */
 export interface DetectedTransfer {
   rowId: number;
@@ -35,6 +43,35 @@ export interface DetectedTransfer {
   counterpartDate: string | null;
   deltaDays: number | null;
   beyondMergeWindow: boolean;
+  linkState: TransferLinkState;
+  linkedAt: string | null;
+}
+
+export type TransferLinkRefusal =
+  | 'missing_transaction'
+  | 'already_transfer'
+  | 'reconciled'
+  | 'account_mismatch'
+  | 'amounts_not_opposite'
+  | 'no_transfer_payee';
+
+export interface TransferLinkSummary {
+  fileId: number;
+  linked: number;
+  refused: { rowId: number; reason: TransferLinkRefusal }[];
+  errors: string[];
+}
+
+/** What one file of an upload did. Every file gets one, including the ones that failed. */
+export interface UploadOutcome {
+  filename: string;
+  fileId: number | null;
+  duplicate: boolean;
+  status: string | null;
+  rowCount: number;
+  previousFilename: string | null;
+  previousUploadedAt: string | null;
+  error: string | null;
 }
 
 export interface FileDetail {
@@ -108,9 +145,7 @@ export const api = {
     for (const file of files) form.append('file', file);
     const response = await fetch('/api/files', { method: 'POST', body: form });
     if (!response.ok) throw new Error(await response.text());
-    return (await response.json()) as {
-      uploaded: { fileId: number; duplicate: boolean; status: string; filename: string }[];
-    };
+    return (await response.json()) as { uploaded: UploadOutcome[] };
   },
 
   assignAccount: (fileId: number, accountId: string, remember: boolean) =>
@@ -128,6 +163,13 @@ export const api = {
 
   reconcile: (fileId: number) =>
     request<ReconcileResult>(`/api/files/${fileId}/reconcile`, { method: 'POST' }),
+
+  /** With no row, every pair of the file that can be linked is. */
+  linkTransfers: (fileId: number, rowId?: number) =>
+    request<TransferLinkSummary>(`/api/files/${fileId}/transfers/link`, {
+      method: 'POST',
+      body: JSON.stringify(rowId === undefined ? {} : { rowId }),
+    }),
 
   setInclude: (transactionId: number, include: boolean) =>
     request<{ ok: boolean }>(`/api/transactions/${transactionId}/include`, {

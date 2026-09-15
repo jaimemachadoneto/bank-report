@@ -31,7 +31,42 @@ export interface ActualTransaction {
   readonly reconciled: boolean;
   readonly isChild: boolean;
   readonly tombstone: boolean;
+  /** The other leg, when Actual already holds this transaction as a transfer. */
+  readonly transferId: string | null;
 }
+
+/**
+ * Actual keeps one payee per account — the "transfer payee" — and a transaction
+ * pointing at one is what *makes* it a transfer. `transferAccountId` is the
+ * account that payee stands for, and it is null for an ordinary merchant.
+ */
+export interface ActualPayee {
+  readonly id: string;
+  readonly name: string;
+  readonly transferAccountId: string | null;
+}
+
+/** One side of a transfer: a transaction that already exists in Actual. */
+export interface TransferLeg {
+  readonly transactionId: string;
+  readonly accountId: string;
+}
+
+/**
+ * Why a pair was left alone. Every one of these is a fact about the budget that
+ * the user can act on, which is why linking answers rather than throws.
+ */
+export type TransferLinkRefusal =
+  | 'missing_transaction'
+  | 'already_transfer'
+  | 'reconciled'
+  | 'account_mismatch'
+  | 'amounts_not_opposite'
+  | 'no_transfer_payee';
+
+export type TransferLinkOutcome =
+  | { readonly status: 'linked' }
+  | { readonly status: 'refused'; readonly reason: TransferLinkRefusal };
 
 export interface ImportTransaction {
   readonly date: string;
@@ -66,6 +101,7 @@ export interface ImportResult {
 
 export interface ActualPort {
   getAccounts(): Promise<readonly ActualAccountInfo[]>;
+  getPayees(): Promise<readonly ActualPayee[]>;
   getAccountBalance(accountId: string, cutoff?: string): Promise<number>;
   getTransactions(
     accountId: string,
@@ -82,5 +118,15 @@ export interface ActualPort {
     options?: ImportOptions,
   ): Promise<ImportResult>;
   deleteTransaction(id: string): Promise<void>;
+  /**
+   * Joins two transactions Actual already holds into the two legs of one
+   * transfer, leaving `primary`'s note on both — Actual keeps one note across a
+   * pair, so one of the two bank concepts has to win.
+   *
+   * Nothing is created and nothing is deleted: this is the one write in the app
+   * that edits transactions already in the budget, and it edits only the three
+   * fields a transfer is made of.
+   */
+  linkTransfer(primary: TransferLeg, counterpart: TransferLeg): Promise<TransferLinkOutcome>;
   sync(): Promise<void>;
 }
