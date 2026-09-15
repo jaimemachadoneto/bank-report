@@ -313,6 +313,87 @@ describe('making a detected pair into a real Actual transfer', () => {
   });
 });
 
+/**
+ * The ordinary case for a card: the account statement is exported and sent, and
+ * the card's own statement only turns up days or weeks later. Nothing about the
+ * link depends on that gap — what has to be close together is the two rows'
+ * booking dates, not the days they were uploaded.
+ */
+describe('a counterpart statement that arrives after the first was sent', () => {
+  let h: Harness;
+  let checkingId: number;
+
+  beforeEach(async () => {
+    h = harness();
+    checkingId = (await upload(h.app, statementBytes(CHECKING), 'movimientos-3.xls'))[0]!.fileId;
+    h.repo.learnIdentity({ kind: 'pan', value: CARD_PAN, accountId: 'card', origin: 'user' });
+  });
+
+  const sendCardStatement = async (bookedOn: string) => {
+    const card = [
+      ...header(['Fecha', 'Concepto', 'Importe'], null),
+      [bookedOn, 'ABONO EN TARJETA DE CREDITO', 2800],
+    ];
+    const fileId = (await upload(h.app, statementBytes(card), 'movimientos-4.xls'))[0]!.fileId;
+    await h.app.inject({
+      method: 'POST',
+      url: `/api/files/${fileId}/account`,
+      payload: { accountId: 'card', remember: false },
+    });
+    return {
+      fileId,
+      result: (await h.app.inject({ method: 'POST', url: `/api/files/${fileId}/push` })).json<{
+        linkedTransfers: number;
+      }>(),
+    };
+  };
+
+  const transfersOf = async (fileId: number) =>
+    (await h.app.inject({ url: `/api/files/${fileId}` })).json<{ transfers: TransferView[] }>()
+      .transfers;
+
+  it('links on the second send, with no need to touch the first file again', async () => {
+    const sent = (
+      await h.app.inject({ method: 'POST', url: `/api/files/${checkingId}/push` })
+    ).json<{ linkedTransfers: number }>();
+    expect(sent.linkedTransfers).toBe(0);
+    // Alone, the row is a leg with nobody to pair with, and says so.
+    expect(await transfersOf(checkingId)).toMatchObject([{ linkState: 'no_counterpart' }]);
+
+    const { result } = await sendCardStatement('19/08/2026');
+
+    expect(result.linkedTransfers).toBe(1);
+    // The file that was sent first is now part of a transfer, untouched since.
+    expect(await transfersOf(checkingId)).toMatchObject([{ linkState: 'linked' }]);
+  });
+
+  it('still links a pair Actual itself would not have merged', async () => {
+    // Ten days apart: past Actual's +/-7 fuzzy window, inside our +/-12. The
+    // warning is about importing, not about linking — this still becomes one
+    // transfer.
+    await h.app.inject({ method: 'POST', url: `/api/files/${checkingId}/push` });
+    const { fileId, result } = await sendCardStatement('28/08/2026');
+
+    expect(result.linkedTransfers).toBe(1);
+    expect(await transfersOf(fileId)).toMatchObject([
+      { linkState: 'linked', deltaDays: -10, beyondMergeWindow: true },
+    ]);
+  });
+
+  it('does not pair legs booked too far apart to be the same movement', async () => {
+    // Twenty days is outside the tolerance, so this is not called a pair at all
+    // rather than being linked on a guess. The row keeps the payee rule, which
+    // is the only thing that can still help there.
+    await h.app.inject({ method: 'POST', url: `/api/files/${checkingId}/push` });
+    const { result } = await sendCardStatement('07/09/2026');
+
+    expect(result.linkedTransfers).toBe(0);
+    expect(await transfersOf(checkingId)).toMatchObject([
+      { linkState: 'no_counterpart', counterpartRowId: null, token: CARD_PAN },
+    ]);
+  });
+});
+
 describe('feedback for an upload', () => {
   it('says what identical bytes were already imported as', async () => {
     const h = harness();
