@@ -28,6 +28,7 @@ function actual(o: Partial<ActualTransaction> & { id: string }): ActualTransacti
     reconciled: false,
     isChild: false,
     tombstone: false,
+    transferId: null,
     ...o,
   };
 }

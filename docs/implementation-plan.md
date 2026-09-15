@@ -1184,10 +1184,27 @@ None of these block starting; each is needed by the milestone shown.
    Financiero files are the two sides of the same €2 800 and €420,75 transfers, so pushing the card
    statement into the checking account double-counts them. If no such account exists, should the
    app create it?
-6. **Should transfer pairs become a single Actual transfer?** (M3) Note `importTransactions` has no
-   `runTransfers` option — only `addTransactions` does — so transfer linking needs a post-pass with
-   `updateTransaction`, or an Actual payee rule. My recommendation: out of scope for v1; show a
-   "possible transfer" badge and let Actual's transfer payees handle it.
+6. ~~**Should transfer pairs become a single Actual transfer?**~~ (M3) **Answered: yes, as a
+   post-pass.** The badge shipped first, as recommended, and then turned out to be the wrong place
+   to stop: a rule the user has to write by hand is the app telling someone else to do its job.
+
+   The post-pass is two `updateTransaction` calls per pair. `importTransactions` really has no
+   `runTransfers` option, but it does not need one — linking happens _after_ the rows are in
+   Actual, on two transactions that already exist. The mechanism matters: setting a payee that
+   names an account makes loot-core's `transfer.onUpdate` run `addTransfer`, which **invents a
+   second transaction**. Passing `transfer_id` in the same call takes the `updateTransfer` branch
+   instead, which links rather than creates. Both legs are updated, the second one last, because
+   `updateTransfer` copies the edited leg's notes onto its counterpart — so the last call decides
+   the one note the pair carries, and it is the statement the user is acting on.
+
+   Consequences, all of them Actual's own semantics for a transfer: the pair shares one note, and
+   the category is cleared on both legs when the two accounts are both on- or both off-budget. The
+   UI says so before asking. A pair is only ever linked when **both** legs are in Actual, which is
+   what keeps the app's "never invents a transaction" property intact; a leg whose counterpart
+   statement was never uploaded still gets the payee rule, because there the rule is the only
+   thing that can work. `transfer_links` records each link, so it is stated rather than guessed,
+   and a re-push links nothing twice.
+
 7. **Which SheetJS distribution channel?** (M1) There is no library question here — SheetJS
    (`xlsx`) is the only serious Node reader for legacy BIFF8, and I surveyed the field to be sure:
 

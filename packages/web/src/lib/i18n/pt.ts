@@ -108,6 +108,18 @@ export const pt: Messages = {
     openFile: (filename: string) => `Abrir ${filename}`,
   },
 
+  upload: {
+    imported: (filename: string, rows: number) =>
+      `${filename}: ${rows} ${rows === 1 ? 'movimento lido' : 'movimentos lidos'}.`,
+    needsAccount: (filename: string) => `${filename}: lido, falta dizer de quem é.`,
+    duplicate: (filename: string, previous: string) =>
+      filename === previous
+        ? `${filename} já tinha sido importado. Nada mudou.`
+        : `${filename} é o mesmo ficheiro que ${previous}, já importado. Nada mudou.`,
+    parseFailed: (filename: string) => `${filename} não pôde ser lido. Abra-o para ver porquê.`,
+    failed: (filename: string, reason: string) => `${filename} não foi importado: ${reason}`,
+  },
+
   statement: {
     noAccount: 'Sem conta',
     noAccountAssigned: 'Sem conta atribuída',
@@ -147,9 +159,9 @@ export const pt: Messages = {
   },
 
   transfers: {
-    title: 'Possíveis transferências',
+    title: 'Transferências entre as suas contas',
     intro:
-      'Parecem movimentos entre duas das suas próprias contas. O Actual regista-os como dois movimentos separados a não ser que os torne numa transferência.',
+      'São os dois lados do mesmo movimento entre duas das suas próprias contas. Ao enviá-los, cada par passa a ser uma única transferência no Actual em vez de dois movimentos sem relação.',
     toAccount: (account: string) => `para ${account}`,
     pairedWith: (amount: string, filename: string, date: string) =>
       `Emparelhado com ${amount} em ${filename} de ${date}.`,
@@ -157,11 +169,27 @@ export const pt: Messages = {
       `O extrato de ${account} ainda não foi carregado. Este movimento é enviado na mesma: nada fica retido.`,
     beyondWindow: (days: number) =>
       `Há ${days} dias entre os dois, mais do que os 7 que o Actual verifica, por isso enviar ambos criaria dois movimentos em vez de um.`,
-    ruleTitle: 'Para o tornar numa transferência, adicione esta regra no Actual',
+    linked: 'Isto é uma transferência no Actual.',
+    linkedOn: (date: string) => `Ligado a ${date}.`,
+    willLink: 'Passa a ser uma transferência assim que os dois lados forem enviados.',
+    link: 'Tornar numa transferência',
+    linking: 'A ligar',
+    linkHint:
+      'Os dois lados estão no Actual. Ligá-los altera esses dois movimentos e não cria nenhum: cada um toma o outro como beneficiário e o Actual limpa a categoria, como em qualquer transferência. A nota deste extrato fica nos dois.',
+    linkFailed: 'O Actual não tornou este par numa transferência.',
+    refused: {
+      missing_transaction: 'Um dos dois movimentos já não está no Actual.',
+      already_transfer: 'O Actual já tem este par como uma transferência.',
+      reconciled: 'Um dos dois movimentos está reconciliado, por isso o Actual não o altera.',
+      account_mismatch: 'Um dos dois movimentos foi movido para outra conta.',
+      amounts_not_opposite: 'Os dois valores já não são exatamente opostos.',
+      no_transfer_payee: 'O Actual não tem beneficiário de transferência para uma das contas.',
+    },
+    ruleTitle: 'Entretanto, esta regra no Actual faz o mesmo',
     ruleCondition: (token: string) => `Se o beneficiário importado contiver "${token}"`,
     ruleAction: (account: string) => `então definir beneficiário ${account}`,
     ruleWhy:
-      'A regra corre em cada importação a partir daí, por isso isto passa a ser uma transferência real e continua a sê-lo.',
+      'A regra corre em cada importação a partir daí, por isso uma transferência cujo outro extrato nunca chegue aqui também passa a sê-lo.',
   },
 
   table: {
@@ -243,6 +271,9 @@ export const pt: Messages = {
     preparing: 'A perguntar ao Actual o que vai fazer',
     willAdd: 'serão adicionados como movimentos novos',
     willMerge: 'serão fundidos com movimentos que o Actual já tem',
+    willLink: 'serão unidos como transferências entre as suas próprias contas',
+    linkHint:
+      'Os dois lados estão no Actual, por isso cada par passa a ser uma transferência em vez de dois movimentos. Nada de novo é criado: os dois movimentos ficam ligados, cada um toma o outro como beneficiário e o Actual limpa a categoria, como em qualquer transferência.',
     mergeHint:
       'O Actual procura sete dias para cada lado, mais do que esta aplicação, por isso reconhece algumas linhas como já suas. Fundir atualiza o movimento existente em vez de criar um segundo.',
     nothing: 'Não resta nada para enviar.',
@@ -251,6 +282,8 @@ export const pt: Messages = {
     cancel: 'Cancelar',
     done: (added: number, merged: number) =>
       `Enviado: ${added} adicionados e ${merged} fundidos com movimentos existentes.`,
+    linked: (n: number) =>
+      `${n} ${n === 1 ? 'par foi unido' : 'pares foram unidos'} numa transferência entre as suas contas.`,
     partial: (failed: number) =>
       `${failed} ${failed === 1 ? 'movimento não chegou' : 'movimentos não chegaram'}. Nada foi duplicado: verifique contra o Actual e envie de novo.`,
     verify: 'Verificar contra o Actual',

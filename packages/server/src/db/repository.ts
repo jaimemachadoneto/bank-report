@@ -14,6 +14,17 @@ import type { StoredHint, StoredIdentity } from '../domain/account-detection.js'
 
 const now = () => new Date().toISOString();
 
+/** One transfer this app joined together inside Actual. */
+export interface TransferLinkRecord {
+  readonly rowId: number;
+  readonly counterpartRowId: number;
+  readonly accountId: string;
+  readonly counterpartAccountId: string;
+  readonly actualTxnId: string;
+  readonly counterpartActualTxnId: string;
+  readonly linkedAt: string;
+}
+
 /** The evidence behind one match decision, as stored and served. */
 export interface MatchCandidateRecord {
   readonly actualTxnId: string;
@@ -1005,6 +1016,81 @@ export class Repository {
 
     this.setStatus(fileId, status);
     return status;
+  }
+
+  // ---------------------------------------------------------------------------
+  // Transfers
+  // ---------------------------------------------------------------------------
+
+  /** What a row needs before it can become half of a transfer: to be in Actual. */
+  pushedActualIds(rowIds: readonly number[]): Map<number, string> {
+    if (rowIds.length === 0) return new Map();
+    const placeholders = rowIds.map(() => '?').join(', ');
+    const rows = this.db
+      .prepare(
+        `SELECT id, actual_txn_id
+         FROM transactions
+         WHERE id IN (${placeholders}) AND push_state = 'pushed' AND actual_txn_id IS NOT NULL`,
+      )
+      .all(...rowIds) as { id: number; actual_txn_id: string }[];
+    return new Map(rows.map((r) => [r.id, r.actual_txn_id]));
+  }
+
+  /** Links touching any of these rows, from either side of the pair. */
+  transferLinksFor(rowIds: readonly number[]): TransferLinkRecord[] {
+    if (rowIds.length === 0) return [];
+    const placeholders = rowIds.map(() => '?').join(', ');
+    const rows = this.db
+      .prepare(
+        `SELECT transaction_id, counterpart_transaction_id, account_id, counterpart_account_id,
+                actual_txn_id, counterpart_actual_txn_id, linked_at
+         FROM transfer_links
+         WHERE transaction_id IN (${placeholders})
+            OR counterpart_transaction_id IN (${placeholders})`,
+      )
+      .all(...rowIds, ...rowIds) as {
+      transaction_id: number;
+      counterpart_transaction_id: number;
+      account_id: string;
+      counterpart_account_id: string;
+      actual_txn_id: string;
+      counterpart_actual_txn_id: string;
+      linked_at: string;
+    }[];
+
+    return rows.map((r) => ({
+      rowId: r.transaction_id,
+      counterpartRowId: r.counterpart_transaction_id,
+      accountId: r.account_id,
+      counterpartAccountId: r.counterpart_account_id,
+      actualTxnId: r.actual_txn_id,
+      counterpartActualTxnId: r.counterpart_actual_txn_id,
+      linkedAt: r.linked_at,
+    }));
+  }
+
+  /**
+   * Records a link. The unique indexes are the real guard: two requests racing
+   * to link the same pair leave one winner, and the loser throws here rather
+   * than writing a second row that would claim the same transactions.
+   */
+  saveTransferLink(link: Omit<TransferLinkRecord, 'linkedAt'>): void {
+    this.db
+      .prepare(
+        `INSERT INTO transfer_links
+           (transaction_id, counterpart_transaction_id, account_id, counterpart_account_id,
+            actual_txn_id, counterpart_actual_txn_id, linked_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      )
+      .run(
+        link.rowId,
+        link.counterpartRowId,
+        link.accountId,
+        link.counterpartAccountId,
+        link.actualTxnId,
+        link.counterpartActualTxnId,
+        now(),
+      );
   }
 }
 

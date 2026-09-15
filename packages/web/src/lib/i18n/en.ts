@@ -111,6 +111,21 @@ export const en = {
     openFile: (filename: string) => `Open ${filename}`,
   },
 
+  /** Said out loud after every upload, because a drop that changes nothing looks
+      exactly like a drop that failed. */
+  upload: {
+    imported: (filename: string, rows: number) =>
+      `${filename}: read ${rows} ${rows === 1 ? 'transaction' : 'transactions'}.`,
+    needsAccount: (filename: string) =>
+      `${filename}: read, and waiting for you to say whose it is.`,
+    duplicate: (filename: string, previous: string) =>
+      filename === previous
+        ? `${filename} was already imported. Nothing changed.`
+        : `${filename} is the same file as ${previous}, already imported. Nothing changed.`,
+    parseFailed: (filename: string) => `${filename} could not be read. Open it to see why.`,
+    failed: (filename: string, reason: string) => `${filename} was not imported: ${reason}`,
+  },
+
   statement: {
     noAccount: 'No account',
     noAccountAssigned: 'No account assigned',
@@ -150,9 +165,9 @@ export const en = {
   },
 
   transfers: {
-    title: 'Possible transfers',
+    title: 'Transfers between your accounts',
     intro:
-      'These look like movements between two of your own accounts. Actual records them as two separate transactions unless you turn them into a transfer.',
+      'These are the two sides of one movement between two of your own accounts. Sending them makes each pair a single Actual transfer rather than two unrelated transactions.',
     toAccount: (account: string) => `to ${account}`,
     pairedWith: (amount: string, filename: string, date: string) =>
       `Paired with ${amount} in ${filename} on ${date}.`,
@@ -160,11 +175,27 @@ export const en = {
       `The statement for ${account} has not been uploaded yet. This one is still sent as normal — nothing is held back.`,
     beyondWindow: (days: number) =>
       `These are ${days} days apart, more than the 7 days Actual looks across, so sending both would create two transactions rather than one.`,
-    ruleTitle: 'To make it a transfer, add this rule in Actual',
+    linked: 'This is one transfer in Actual.',
+    linkedOn: (date: string) => `Linked on ${date}.`,
+    willLink: 'It becomes one transfer as soon as both sides have been sent.',
+    link: 'Make it a transfer',
+    linking: 'Linking',
+    linkHint:
+      'Both sides are in Actual. Linking them edits those two transactions and creates nothing: they take each other as payee, and Actual clears their category as it does for any transfer. The note of this statement is kept on both.',
+    linkFailed: 'Actual did not make this pair a transfer.',
+    refused: {
+      missing_transaction: 'One of the two transactions is no longer in Actual.',
+      already_transfer: 'Actual already holds this pair as a transfer.',
+      reconciled: 'One of the two transactions is reconciled, so Actual will not change it.',
+      account_mismatch: 'One of the two transactions has been moved to another account.',
+      amounts_not_opposite: 'The two amounts are no longer exact opposites.',
+      no_transfer_payee: 'Actual has no transfer payee for one of the two accounts.',
+    },
+    ruleTitle: 'Until then, this rule in Actual does the same job',
     ruleCondition: (token: string) => `If imported payee contains "${token}"`,
     ruleAction: (account: string) => `then set payee to ${account}`,
     ruleWhy:
-      'The rule runs on every import from then on, so this becomes a real transfer automatically and stays one.',
+      'The rule runs on every import from then on, so a transfer whose other statement never arrives here still becomes one.',
   },
 
   table: {
@@ -246,6 +277,9 @@ export const en = {
     preparing: 'Asking Actual what it will do',
     willAdd: 'will be added as new transactions',
     willMerge: 'will be merged into transactions Actual already has',
+    willLink: 'will be joined into transfers between your own accounts',
+    linkHint:
+      'Both sides are in Actual, so each pair becomes one transfer instead of two transactions. Nothing new is created: the two transactions are linked, they take each other as payee, and Actual clears their category the way it does for any transfer.',
     mergeHint:
       'Actual looks seven days either side, wider than this app does, so it recognises a few rows as ones it already holds. Merging updates the existing transaction instead of creating a second one.',
     nothing: 'There is nothing left to send.',
@@ -254,6 +288,8 @@ export const en = {
     cancel: 'Cancel',
     done: (added: number, merged: number) =>
       `Sent: ${added} added, ${merged} merged into existing transactions.`,
+    linked: (n: number) =>
+      `${n} ${n === 1 ? 'pair was' : 'pairs were'} joined into a transfer between your accounts.`,
     partial: (failed: number) =>
       `${failed} ${failed === 1 ? 'transaction' : 'transactions'} did not go through. Nothing was duplicated — check against Actual and send again.`,
     verify: 'Check against Actual',

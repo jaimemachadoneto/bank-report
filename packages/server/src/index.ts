@@ -7,6 +7,7 @@ import { openDatabase } from './db/index.js';
 import { Repository } from './db/repository.js';
 import { DEFAULT_DETECTION_CONFIG } from './domain/account-detection.js';
 import { DEFAULT_MATCHER_CONFIG } from './domain/matcher.js';
+import { DEFAULT_TRANSFER_CONFIG } from './domain/transfers.js';
 import {
   bootstrapLogger,
   correlated,
@@ -19,6 +20,7 @@ import { BlobStore } from './services/blobs.js';
 import { applyPendingRestore } from './services/restore.js';
 import { Pipeline } from './services/pipeline.js';
 import { DEFAULT_PUSH_CONFIG, PushService } from './services/push.js';
+import { TransferService } from './services/transfers.js';
 import { seedDemoBudget } from './actual/demo-seed.js';
 
 const config = loadConfig();
@@ -77,7 +79,10 @@ const pipeline = new Pipeline(
   blobs,
 );
 
-const push = new PushService(repo, actual, DEFAULT_PUSH_CONFIG, log);
+// One instance for both, so a send and the button on the file view answer the
+// same question the same way.
+const transfers = new TransferService(repo, actual, DEFAULT_TRANSFER_CONFIG, log);
+const push = new PushService(repo, actual, DEFAULT_PUSH_CONFIG, log, transfers);
 
 // Annotated because the options refer back to `backups.purge`, and inference
 // cannot close that loop on its own.
@@ -111,6 +116,7 @@ const app = buildApp({
   actual,
   pipeline,
   push,
+  transfers,
   backups,
   blobs,
   // Kubernetes restarts the pod, which is what applies a confirmed restore.

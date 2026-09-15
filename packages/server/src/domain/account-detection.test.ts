@@ -59,6 +59,7 @@ function txn(o: Partial<ActualTransaction> & { id: string }): ActualTransaction 
     reconciled: false,
     isChild: false,
     tombstone: false,
+    transferId: null,
     ...o,
   };
 }

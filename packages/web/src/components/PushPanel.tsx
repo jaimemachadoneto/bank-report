@@ -41,6 +41,17 @@ export function PushPanel({
                 <span className="text-fg-muted">{t.push.willAdd}</span>
               </li>
             )}
+            {preview.willLinkTransfers > 0 && (
+              <li className="flex items-baseline gap-2.5">
+                <span className="tnum w-8 shrink-0 text-right font-semibold text-fg">
+                  {preview.willLinkTransfers}
+                </span>
+                <span className="text-fg-muted">
+                  {t.push.willLink}
+                  <span className="mt-0.5 block text-xs text-fg-subtle">{t.push.linkHint}</span>
+                </span>
+              </li>
+            )}
             {preview.willMerge > 0 && (
               <li className="flex items-baseline gap-2.5">
                 <span className="tnum w-8 shrink-0 text-right font-semibold text-fg">

@@ -71,6 +71,15 @@ Milestones **M0–M4 are done**.
 - UI in English, Spanish and Portuguese, with per-row explanations of every
   match decision.
 
+- Transfers between two of your own accounts become **one real Actual transfer**
+  rather than a note telling you to write a payee rule. A send links every pair
+  whose two legs are both in Actual by then, and the file view has a button for
+  the pair whose other statement only arrived later. Nothing is created or
+  deleted to do it: the two transactions that already exist take each other as
+  payee and are cross-linked, which is exactly what a transfer is in Actual.
+  Every upload also answers for itself now — including "this is the same file you
+  already imported, nothing changed".
+
 - The push path is real: preview → confirm → send, batched, with a
   `push_runs`/`push_batches` audit ledger holding the exact payload of every
   batch, a lease so two requests cannot push one file at once, and a boot repair

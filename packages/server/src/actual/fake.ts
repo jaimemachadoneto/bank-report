@@ -1,11 +1,14 @@
 import { addDays, daysBetween, toIsoDate } from '@bank-report/shared';
 import type {
   ActualAccountInfo,
+  ActualPayee,
   ActualPort,
   ActualTransaction,
   ImportOptions,
   ImportResult,
   ImportTransaction,
+  TransferLeg,
+  TransferLinkOutcome,
   UpdatedPreviewEntry,
 } from './port.js';
 
@@ -78,6 +81,7 @@ export class FakeActual implements ActualPort {
       reconciled: partial.reconciled ?? false,
       isChild: partial.isChild ?? false,
       tombstone: partial.tombstone ?? false,
+      transferId: partial.transferId ?? null,
     };
     this.transactions.push(txn);
     return txn;
@@ -85,6 +89,20 @@ export class FakeActual implements ActualPort {
 
   async getAccounts(): Promise<readonly ActualAccountInfo[]> {
     return [...this.accounts];
+  }
+
+  /**
+   * Actual creates one transfer payee per account, named after the account, and
+   * keeps it for the account's life. Only those are modelled: ordinary payees
+   * live on the transaction as a name here, exactly as importTransactions
+   * writes them.
+   */
+  async getPayees(): Promise<readonly ActualPayee[]> {
+    return this.accounts.map((account) => ({
+      id: `payee-transfer-${account.id}`,
+      name: account.name,
+      transferAccountId: account.id,
+    }));
   }
 
   async getAccountBalance(accountId: string, cutoff?: string): Promise<number> {
@@ -167,6 +185,7 @@ export class FakeActual implements ActualPort {
           reconciled: false,
           isChild: false,
           tombstone: false,
+          transferId: null,
         });
       }
     }
@@ -251,6 +270,57 @@ export class FakeActual implements ActualPort {
       importedId: existing.importedId ?? row.importedId,
       importedPayee: existing.importedPayee ?? row.importedPayee,
     };
+  }
+
+  /**
+   * The end state of Actual's own two-step link, read from
+   * loot-core/src/server/transactions/transfer.ts.
+   *
+   * `updateTransfer` copies the edited leg's note, amount and payee onto the
+   * other one, so linking a pair the way the desktop client does — set each
+   * leg's payee to the other account's transfer payee, and each leg's
+   * transfer_id to the other leg — settles on exactly this: cross-linked ids,
+   * transfer payees on both sides, and *one* note across the pair.
+   *
+   * Categories are not modelled here. Actual clears them on both legs when the
+   * two accounts are both on-budget or both off-budget, which is why the UI says
+   * so before the user asks for this.
+   */
+  async linkTransfer(primary: TransferLeg, counterpart: TransferLeg): Promise<TransferLinkOutcome> {
+    const a = this.live().find((t) => t.id === primary.transactionId);
+    const b = this.live().find((t) => t.id === counterpart.transactionId);
+    if (!a || !b) return { status: 'refused', reason: 'missing_transaction' };
+    if (a.account !== primary.accountId || b.account !== counterpart.accountId) {
+      return { status: 'refused', reason: 'account_mismatch' };
+    }
+    if (a.transferId !== null || b.transferId !== null) {
+      return { status: 'refused', reason: 'already_transfer' };
+    }
+    // Actual refuses to edit a reconciled transaction, and a transfer is an edit.
+    if (a.reconciled || b.reconciled) return { status: 'refused', reason: 'reconciled' };
+    if (a.amount !== -b.amount) return { status: 'refused', reason: 'amounts_not_opposite' };
+
+    const payees = await this.getPayees();
+    const forPrimary = payees.find((p) => p.transferAccountId === primary.accountId);
+    const forCounterpart = payees.find((p) => p.transferAccountId === counterpart.accountId);
+    if (!forPrimary || !forCounterpart) return { status: 'refused', reason: 'no_transfer_payee' };
+
+    this.replace(a.id, {
+      payeeName: forCounterpart.name,
+      transferId: b.id,
+      notes: a.notes,
+    });
+    this.replace(b.id, {
+      payeeName: forPrimary.name,
+      transferId: a.id,
+      notes: a.notes,
+    });
+    return { status: 'linked' };
+  }
+
+  private replace(id: string, fields: Partial<ActualTransaction>): void {
+    const index = this.transactions.findIndex((t) => t.id === id);
+    if (index >= 0) this.transactions[index] = { ...this.transactions[index]!, ...fields };
   }
 
   async deleteTransaction(id: string): Promise<void> {
