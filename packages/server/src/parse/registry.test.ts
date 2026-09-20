@@ -30,6 +30,40 @@ describe('generic header scan', () => {
     expect(statement.balanceChainOk).toBe(true);
   });
 
+  it('reads a card export that names the merchant instead of a concept', () => {
+    // The shape a real card statement arrives in: a header block naming the
+    // card, no balance column, and a counterparty column called 'Comercio /
+    // Entidad' rather than 'Concepto'. Without the merchant synonyms the scan
+    // resolved only two roles, scored 0.196, and the file went to parse_failed
+    // just under MIN_VIABLE_CONFIDENCE.
+    const bytes = xls(
+      [
+        [],
+        ['', 'Número de tarjeta:', '4111 1111 1111 1111'],
+        [],
+        ['', 'Fecha inicio:', '22/06/2026', 'Fecha Fin:', '20/09/2026'],
+        [],
+        [],
+        ['', 'Fecha', 'Comercio / Entidad', 'Importe', 'Tipo'],
+        ['', '25/08/2026', 'TIENDA ONLINE', -89.99, 'Credit'],
+        ['', '24/08/2026', 'GASOLINERA', -99.99, 'Credit'],
+      ],
+      'MovimientosTarjeta',
+    );
+
+    const statement = parseWorkbook(readWorkbook(bytes));
+
+    expect(statement.profileId).toBe('generic-header-scan-v1');
+    expect(statement.columnMap.concept).toBe(2);
+    expect(statement.rows).toHaveLength(2);
+    expect(statement.rows[0]!.amountCents).toBe(-8999);
+    expect(statement.rows[0]!.postDate).toBe('2026-08-25');
+    expect(statement.rows[0]!.payeeName).toBe('TIENDA ONLINE');
+    // The card number in the header block is found even though it is printed
+    // in groups, which is what a manual account assignment then learns from.
+    expect(statement.pans).toEqual(['4111111111111111']);
+  });
+
   it('quarantines its own output until the column map is confirmed', () => {
     const bytes = xls([
       ['Fecha', 'Concepto', 'Importe'],
