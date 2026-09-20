@@ -22,7 +22,20 @@ export const MATCH_STATES = [
 ] as const;
 export type MatchState = (typeof MATCH_STATES)[number];
 
-export const PUSH_STATES = ['pending', 'pushing', 'pushed', 'failed', 'skipped'] as const;
+/**
+ * 'superseded' is terminal like 'pushed': the transaction is in Actual, but
+ * through another row with the same fingerprint — the same transaction read
+ * from an overlapping statement. Only one of the two can be 'pushed', because
+ * uq_txn_pushed_fp says so, and the other one needs somewhere to land.
+ */
+export const PUSH_STATES = [
+  'pending',
+  'pushing',
+  'pushed',
+  'superseded',
+  'failed',
+  'skipped',
+] as const;
 export type PushState = (typeof PUSH_STATES)[number];
 
 export const STATEMENT_KINDS = ['account', 'card'] as const;

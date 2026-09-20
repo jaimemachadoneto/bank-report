@@ -430,6 +430,10 @@ export class Pipeline {
         })),
       })),
     );
+    // A row an overlapping statement already put in Actual is retired here
+    // rather than left pending: matchRows has just called it 'already_pushed',
+    // and a row no push can ever send must not be counted as outstanding.
+    this.repo.retireSupersededRows(fileId);
     // Not a hardcoded 'matched': re-checking a file that has already been sent
     // must not walk its status backwards to "ready to send" when there is
     // nothing left to send. The push ledger is what decides.
