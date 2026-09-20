@@ -33,6 +33,12 @@ const SYNONYMS: Record<ColumnRole, readonly string[]> = {
     'referencia',
     'memo',
     'payee',
+    // Card exports name the counterparty rather than describing an operation:
+    // 'Comercio / Entidad', 'Establecimiento'. Only the merchant words are
+    // listed — 'entidad' on its own is the *bank* on an account statement.
+    'comercio',
+    'establecimiento',
+    'merchant',
   ],
   amount: [
     'importe de la operacion',

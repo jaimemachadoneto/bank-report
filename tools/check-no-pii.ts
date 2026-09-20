@@ -31,7 +31,12 @@ const ALLOWED_PANS = new Set([
 const NAME_DENYLIST = ['cimpress', 'securitas direct', 'cetelem'];
 
 const IBAN_RE = /\bES\d{22}\b/gi;
-const DIGIT_RUN_RE = /\b\d{13,19}\b/g;
+/**
+ * Grouped as it is printed, not only as a bare run: a statement writes
+ * '5413 1070 2202 7778', and a gate that only sees \d{13,19} would wave the
+ * realistic paste straight through. Mirrors PAN_RUN_RE in parse/identity.ts.
+ */
+const PAN_RUN_RE = /(?<!\d)\d(?:[ -]?\d){12,18}(?!\d)/g;
 
 function ibanValid(iban: string): boolean {
   const rearranged = iban.slice(4) + iban.slice(0, 4);
@@ -105,10 +110,10 @@ for (const file of files) {
       }
     }
 
-    for (const match of line.matchAll(DIGIT_RUN_RE)) {
-      const pan = match[0];
+    for (const match of line.matchAll(PAN_RUN_RE)) {
+      const pan = match[0].replace(/[ -]/g, '');
       if (luhnValid(pan) && !ALLOWED_PANS.has(pan)) {
-        violations.push(`${where}  non-allowlisted Luhn-valid number: ${pan}`);
+        violations.push(`${where}  non-allowlisted Luhn-valid number: ${match[0]}`);
       }
     }
 
