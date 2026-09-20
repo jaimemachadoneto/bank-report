@@ -131,14 +131,27 @@ backups.start();
 // safe even when the previous crash had nothing to do with pushing. It runs
 // under its own correlation id rather than none, so the lines it emits group
 // together instead of arriving unattributed.
-void runWithCorrelationId(newCorrelationId('boot'), () =>
-  push
+void runWithCorrelationId(newCorrelationId('boot'), () => {
+  // Local bookkeeping, no Actual call: rows that are in the budget through an
+  // overlapping statement get their terminal state, and the files whose status
+  // was computed from them get it recomputed. Databases written before
+  // 'superseded' existed are left holding a file stuck on 'partially_pushed'
+  // with nothing sendable in it, and this is what unsticks them.
+  try {
+    const settled = push.settleSuperseded();
+    if (settled.length > 0)
+      log.info({ settled }, 'recomputed file statuses after retiring superseded rows');
+  } catch (error: unknown) {
+    log.error({ error: String(error) }, 'settling superseded rows failed');
+  }
+
+  return push
     .recoverInterruptedPushes()
     .then((recovered) => {
       if (recovered.length > 0) log.warn({ recovered }, 'reconciled interrupted pushes');
     })
-    .catch((error: unknown) => log.error({ error: String(error) }, 'push recovery failed')),
-);
+    .catch((error: unknown) => log.error({ error: String(error) }, 'push recovery failed'));
+});
 
 const shutdown = async (signal: string) => {
   app.log.info({ signal }, 'shutting down');

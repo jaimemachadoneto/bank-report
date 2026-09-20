@@ -776,6 +776,11 @@ export class Repository {
    * file that overlaps this one from re-sending a transaction the first already
    * pushed: identical fingerprint means identical account, date, amount, concept
    * and occurrence, so it is the same transaction by construction.
+   *
+   * `retireSupersededRows` normally empties that leg before this query runs, by
+   * moving those rows to 'superseded'. It stays anyway: it is the guard that
+   * keeps a race from hitting uq_txn_pushed_fp, and the query must be able to
+   * answer correctly on its own — the file status is derived from it.
    */
   selectPushCandidates(fileId: number): PushCandidate[] {
     const rows = this.db
@@ -991,26 +996,43 @@ export class Repository {
   /**
    * 'consolidated' means nothing is outstanding. Anything else is named for what
    * the user still has to deal with, so the inbox can surface it.
+   *
+   * Outstanding is the same set `selectPushCandidates` would return, which is
+   * the only way the status can be honest: a row this file can never send must
+   * not hold it out of 'consolidated' forever. `retireSupersededRows` is what
+   * keeps the two definitions from drifting — it moves the one kind of row the
+   * candidate query excludes out of the outstanding states altogether.
    */
   finalizeFileStatus(fileId: number, options: { hadFailure: boolean }): FileStatus {
     const counts = this.db
       .prepare(
         `SELECT
            SUM(CASE WHEN push_state = 'pushed' THEN 1 ELSE 0 END) AS pushed,
-           SUM(CASE WHEN push_state IN ('pending', 'pushing', 'failed') THEN 1 ELSE 0 END) AS outstanding
+           SUM(CASE WHEN push_state IN ('pending', 'pushing', 'failed') THEN 1 ELSE 0 END) AS outstanding,
+           SUM(CASE WHEN push_state = 'failed' THEN 1 ELSE 0 END) AS failed
          FROM transactions WHERE file_id = ? AND include = 1`,
       )
-      .get(fileId) as { pushed: number | null; outstanding: number | null };
+      .get(fileId) as {
+      pushed: number | null;
+      outstanding: number | null;
+      failed: number | null;
+    };
 
     const outstanding = counts.outstanding ?? 0;
+    // Only rows *this* file sent. A superseded row is in Actual but was put
+    // there by an overlapping statement, and a file that has never been pushed
+    // must not describe itself as partly sent because of one.
     const pushed = counts.pushed ?? 0;
+    // A caller that did not witness the failure itself — the boot sweep, a
+    // re-check — still must not walk a failed file back to "ready to send".
+    const hadFailure = options.hadFailure || (counts.failed ?? 0) > 0;
 
     const status: FileStatus =
       outstanding === 0
         ? 'consolidated'
         : pushed > 0
           ? 'partially_pushed'
-          : options.hadFailure
+          : hadFailure
             ? 'push_failed'
             : 'matched';
 
@@ -1018,11 +1040,87 @@ export class Repository {
     return status;
   }
 
+  /**
+   * Give every row that is in Actual through a twin the terminal state it never
+   * had. `selectPushCandidates` skips such a row — it must, since
+   * uq_txn_pushed_fp allows only one 'pushed' row per fingerprint — so leaving
+   * it 'pending' meant counting as outstanding something no push could ever
+   * clear, and the file could never reach 'consolidated'.
+   *
+   * Scoped to `include = 1` on purpose: a row the user skipped is their
+   * decision, and nothing counts it anyway. Returns the files it touched, whose
+   * status is now stale and wants recomputing.
+   */
+  retireSupersededRows(fileId?: number): number[] {
+    const rows = this.db
+      .prepare(
+        `SELECT t.id, t.file_id,
+                (SELECT p.actual_txn_id
+                   FROM transactions p
+                  WHERE p.fingerprint = t.fingerprint AND p.push_state = 'pushed'
+                  LIMIT 1) AS twin_actual_id
+           FROM transactions t
+          WHERE t.include = 1
+            AND t.push_state IN ('pending', 'failed')
+            AND t.fingerprint IS NOT NULL
+            AND (? IS NULL OR t.file_id = ?)
+            AND EXISTS (SELECT 1
+                          FROM transactions p
+                         WHERE p.fingerprint = t.fingerprint AND p.push_state = 'pushed')`,
+      )
+      .all(fileId ?? null, fileId ?? null) as {
+      id: number;
+      file_id: number;
+      twin_actual_id: string | null;
+    }[];
+
+    if (rows.length === 0) return [];
+
+    const stmt = this.db.prepare(
+      `UPDATE transactions
+          SET push_state = 'superseded',
+              match_state = 'already_pushed',
+              actual_txn_id = COALESCE(actual_txn_id, ?)
+        WHERE id = ?`,
+    );
+    const run = this.db.transaction(() => {
+      for (const row of rows) stmt.run(row.twin_actual_id, row.id);
+    });
+    run();
+
+    return [...new Set(rows.map((r) => r.file_id))];
+  }
+
+  /**
+   * Files whose status is a function of the push ledger, so recomputing it is
+   * safe. Deliberately not every file: `finalizeFileStatus` would happily
+   * overwrite 'needs_account' or 'parse_failed' with a verdict about rows that
+   * are not ready to have one.
+   *
+   * 'pushing' is left out as well. A file in that state either has a run in
+   * flight, whose own finalize is the authority, or is the wreckage of a killed
+   * process, which is `recoverInterruptedPushes`' to repair.
+   */
+  ledgerDerivedFiles(): number[] {
+    const rows = this.db
+      .prepare(
+        `SELECT id FROM source_files
+          WHERE status IN ('matched', 'consolidated', 'partially_pushed', 'push_failed')
+          ORDER BY id`,
+      )
+      .all() as { id: number }[];
+    return rows.map((r) => r.id);
+  }
+
   // ---------------------------------------------------------------------------
   // Transfers
   // ---------------------------------------------------------------------------
 
-  /** What a row needs before it can become half of a transfer: to be in Actual. */
+  /**
+   * What a row needs before it can become half of a transfer: to be in Actual.
+   * 'superseded' qualifies — the transaction is there, it was an overlapping
+   * statement that put it there, and `actual_txn_id` points at it either way.
+   */
   pushedActualIds(rowIds: readonly number[]): Map<number, string> {
     if (rowIds.length === 0) return new Map();
     const placeholders = rowIds.map(() => '?').join(', ');
@@ -1030,7 +1128,9 @@ export class Repository {
       .prepare(
         `SELECT id, actual_txn_id
          FROM transactions
-         WHERE id IN (${placeholders}) AND push_state = 'pushed' AND actual_txn_id IS NOT NULL`,
+         WHERE id IN (${placeholders})
+           AND push_state IN ('pushed', 'superseded')
+           AND actual_txn_id IS NOT NULL`,
       )
       .all(...rowIds) as { id: number; actual_txn_id: string }[];
     return new Map(rows.map((r) => [r.id, r.actual_txn_id]));

@@ -1,4 +1,10 @@
-import type { PushPreview, PushPreviewRow, PushResult, ReconcileResult } from '@bank-report/shared';
+import type {
+  FileStatus,
+  PushPreview,
+  PushPreviewRow,
+  PushResult,
+  ReconcileResult,
+} from '@bank-report/shared';
 import type { ActualPort, ImportOptions, ImportTransaction } from '../actual/port.js';
 import type { AttemptedRow, PushCandidate, Repository } from '../db/repository.js';
 import { SILENT_LOGGER, type Logger } from '../observability/logging.js';
@@ -117,6 +123,10 @@ export class PushService {
 
   async push(fileId: number): Promise<PushResult> {
     const { accountId } = this.requireResolvedFile(fileId);
+
+    // Before the candidates are read, so a row another file already put in
+    // Actual is counted as done rather than as work this run failed to do.
+    this.repo.retireSupersededRows(fileId);
 
     const until = new Date(Date.now() + this.config.leaseMs).toISOString();
     if (!this.repo.takePushLease(fileId, until)) {
@@ -242,6 +252,11 @@ export class PushService {
       this.repo.releasePushLease(fileId);
     }
 
+    // What this run pushed can supersede rows in files that overlap it, so
+    // their status is recomputed too — otherwise an overlapping statement keeps
+    // offering a Send that would put nothing on the wire.
+    this.settleSuperseded();
+
     const status = this.repo.finalizeFileStatus(fileId, {
       hadFailure: failed > 0 || errors.length > 0,
     });
@@ -278,6 +293,29 @@ export class PushService {
       linkedTransfers,
       errors: allErrors,
     };
+  }
+
+  /**
+   * Retire every row that is in Actual through a twin, and recompute the status
+   * of every file whose verdict comes from the push ledger.
+   *
+   * Idempotent and local to our own database — it reads no Actual — so boot
+   * runs it unconditionally. That matters for the databases written before
+   * 'superseded' existed: their rows are retired by migration 004, but the file
+   * statuses derived from those rows are stale until something recomputes them,
+   * and nothing else ever would.
+   */
+  settleSuperseded(): readonly { fileId: number; from: FileStatus; to: FileStatus }[] {
+    this.repo.retireSupersededRows();
+
+    const changes: { fileId: number; from: FileStatus; to: FileStatus }[] = [];
+    for (const fileId of this.repo.ledgerDerivedFiles()) {
+      const before = this.repo.getFile(fileId)?.status;
+      if (!before) continue;
+      const after = this.repo.finalizeFileStatus(fileId, { hadFailure: false });
+      if (after !== before) changes.push({ fileId, from: before, to: after });
+    }
+    return changes;
   }
 
   /**

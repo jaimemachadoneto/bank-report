@@ -70,6 +70,8 @@ interface Harness {
   actual: FlakyActual;
   repo: Repository;
   push: PushService;
+  /** For the one test that has to forge a database an older build wrote. */
+  db: BetterSqlite3.Database;
 }
 
 /** batchSize 2 against a four-row statement, so multi-batch is the normal path. */
@@ -95,6 +97,7 @@ function harness(batchSize = 2): Harness {
     actual,
     repo,
     push,
+    db,
   };
 }
 
@@ -359,5 +362,105 @@ describe('pushing to Actual', () => {
       expect(h.repo.pushRunImportedIds(run.id)).toHaveLength(4);
       expect(h.repo.getPushRun(run.id)?.status).toBe('done');
     });
+  });
+});
+
+/**
+ * The bug this covers: uq_txn_pushed_fp allows one 'pushed' row per fingerprint,
+ * so the twin an overlapping statement brings in can never be marked pushed —
+ * and before 'superseded' existed it had nowhere else to go either. It stayed
+ * 'pending', counted as outstanding forever, and pinned its file on
+ * 'partially_pushed' with nothing left that a send could put on the wire.
+ */
+describe('a statement that overlaps one already sent', () => {
+  let h: Harness;
+  let firstId: number;
+
+  const header = [
+    ['Movimientos de la cuenta'],
+    [],
+    [],
+    ['Cuenta:', '', TEST_IBAN],
+    ['Moneda:', '', 'EUR'],
+    [],
+    [],
+    ['Fecha', 'Fecha valor', 'Concepto', 'Importe', 'Saldo'],
+  ];
+  const SECURITAS = ['07/08/2026', '07/08/2026', 'RECIBO SECURITAS', -57.83, 2924.38];
+  const NOMINA = ['17/08/2026', '17/08/2026', 'NOMINA ACME', 1617.4, 4541.78];
+  const IBERDROLA = ['02/09/2026', '02/09/2026', 'RECIBO IBERDROLA', -64.2, 4477.58];
+
+  /** Two rows the first statement already carried, plus one genuinely new one. */
+  const OVERLAP = [...header, SECURITAS, NOMINA, IBERDROLA];
+  /** Nothing this account has not already seen. */
+  const CONTAINED = [...header, SECURITAS, NOMINA];
+
+  const file = async (id: number) =>
+    (await h.app.inject({ url: `/api/files/${id}` })).json<{
+      file: { status: string; pendingCount: number };
+      transactions: { conceptRaw: string; pushState: string; matchState: string }[];
+    }>();
+
+  beforeEach(async () => {
+    h = harness();
+    firstId = (await upload(h.app, statementBytes(SAMPLE), 'august.xls')).fileId;
+    const first = await h.app.inject({ method: 'POST', url: `/api/files/${firstId}/push` });
+    expect(first.json<{ status: string }>().status).toBe('consolidated');
+  });
+
+  it('retires the rows the first statement already sent, on upload', async () => {
+    const { fileId } = await upload(h.app, statementBytes(OVERLAP), 'september.xls');
+    const { file: f, transactions } = await file(fileId);
+
+    const shared = transactions.filter((t) => t.conceptRaw !== 'RECIBO IBERDROLA');
+    expect(shared).toHaveLength(2);
+    expect(shared.every((t) => t.pushState === 'superseded')).toBe(true);
+    // The match side already said this; now the push side agrees with it.
+    expect(shared.every((t) => t.matchState === 'already_pushed')).toBe(true);
+
+    // Only the row that is genuinely new is still owed to Actual.
+    expect(f.pendingCount).toBe(1);
+    expect(f.status).toBe('matched');
+  });
+
+  it('sends only the new row and consolidates, rather than sticking on partially sent', async () => {
+    const { fileId } = await upload(h.app, statementBytes(OVERLAP), 'september.xls');
+
+    const result = (await h.app.inject({ method: 'POST', url: `/api/files/${fileId}/push` })).json<{
+      requested: number;
+      added: number;
+      status: string;
+    }>();
+
+    expect(result).toMatchObject({ requested: 1, added: 1, status: 'consolidated' });
+    // The overlap was not sent a second time: four rows plus the one new one.
+    expect(h.actual.live('checking')).toHaveLength(5);
+    expect((await file(fileId)).file.pendingCount).toBe(0);
+  });
+
+  it('calls a statement that adds nothing consolidated, with no send to offer', async () => {
+    const { fileId } = await upload(h.app, statementBytes(CONTAINED), 'nothing-new.xls');
+    const { file: f } = await file(fileId);
+
+    expect(f.status).toBe('consolidated');
+    expect(f.pendingCount).toBe(0);
+  });
+
+  it('unsticks a file left in the old state, at boot', async () => {
+    const { fileId } = await upload(h.app, statementBytes(OVERLAP), 'september.xls');
+    await h.app.inject({ method: 'POST', url: `/api/files/${fileId}/push` });
+
+    // Exactly what a database written by the previous build holds: the twins
+    // back on 'pending', and a status computed while counting them.
+    h.db.exec(`UPDATE transactions SET push_state = 'pending' WHERE push_state = 'superseded'`);
+    h.repo.setStatus(fileId, 'partially_pushed');
+    expect((await file(fileId)).file.status).toBe('partially_pushed');
+
+    const settled = h.push.settleSuperseded();
+
+    expect(settled).toEqual([{ fileId, from: 'partially_pushed', to: 'consolidated' }]);
+    expect((await file(fileId)).file.status).toBe('consolidated');
+    // Idempotent: a second boot finds nothing to change.
+    expect(h.push.settleSuperseded()).toEqual([]);
   });
 });

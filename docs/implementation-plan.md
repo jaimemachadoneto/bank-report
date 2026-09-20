@@ -364,6 +364,18 @@ The one index worth naming: `uq_txn_pushed_fp` — a **partial unique index** on
 `WHERE push_state = 'pushed'`. It is the database-level backstop that makes it impossible for
 a logic bug to mark the same fingerprint pushed twice.
 
+Its consequence is `push_state = 'superseded'`, added in migration 004. When two statements
+overlap — the normal case, since banks start the next export where the last one began rather
+than where it ended — both files carry the same transaction under the same fingerprint, and
+only one of the two rows can ever be `'pushed'`. `selectPushCandidates` excludes the other one,
+correctly, and for a while that row had nowhere to go: it stayed `'pending'`, and
+`finalizeFileStatus` went on counting as outstanding something no push could ever clear, so the
+file sat on `partially_pushed` with nothing left to send, through every re-check. `'superseded'`
+is the state it should always have had — the transaction is in Actual, this row is not the one
+that put it there, which is what `match_state = 'already_pushed'` had been saying all along.
+Rows are retired when a file is matched and again before a push; `settleSuperseded()` runs the
+same sweep at boot and recomputes the file statuses that were derived from them.
+
 ### Fingerprinting and dedup
 
 **Our own idempotency.** File level is `content_hash` (sha256, unique) — a re-upload of

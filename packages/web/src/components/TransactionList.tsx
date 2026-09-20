@@ -139,7 +139,10 @@ function IncludeToggle({
   const { t } = useI18n();
   if (!onToggle) return null;
 
-  if (row.pushState === 'pushed') {
+  // 'superseded' counts as already there: the transaction is in the budget,
+  // put there by an overlapping statement, so there is nothing to decide here
+  // either.
+  if (row.pushState === 'pushed' || row.pushState === 'superseded') {
     return <span className={`text-xs text-fg-subtle ${className}`}>&nbsp;</span>;
   }
 
