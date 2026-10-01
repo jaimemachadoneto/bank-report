@@ -1,5 +1,5 @@
 import type { MonthlyReport } from '@bank-report/shared';
-import type { ActualPort } from '../actual/port.js';
+import type { ActualPort, BudgetMonth } from '../actual/port.js';
 import { addMonths, buildMonthlyReport, monthLength, type ReportConfig } from '../domain/report.js';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
@@ -18,6 +18,8 @@ export interface ReportServiceOptions {
   /** Injected so tests pin "today". */
   readonly now?: () => Date;
   readonly config?: ReportConfig;
+  /** Told when the report and Actual's budget disagree, which should never happen. */
+  readonly warn?: (message: string, detail: Record<string, unknown>) => void;
 }
 
 /**
@@ -58,24 +60,41 @@ export class ReportService {
     const { actual } = this.options;
     if (refresh) await actual.sync();
 
-    const [budget, ledger, accounts] = await Promise.all([
-      actual.getBudgetMonth(month),
-      actual.getLedger(`${addMonths(month, -12)}-01`, day),
+    // Actual's own budget for this month and the 11 before it, where it has
+    // them: these are the numbers on its Budget page, and the report shows
+    // those rather than re-deriving them.
+    const known = new Set(await actual.getBudgetMonths());
+    const window = Array.from({ length: 12 }, (_, i) => addMonths(month, i - 11)).filter(
+      (m) => m === month || known.has(m),
+    );
+    const [budgetList, ledger, accounts] = await Promise.all([
+      Promise.all(window.map((m) => actual.getBudgetMonth(m))),
+      // To the month's end, not the check-in day, so the cross-check against
+      // Actual's totals counts the same transactions Actual does.
+      actual.getLedger(`${addMonths(month, -12)}-01`, lastDay),
       actual.getAccounts(),
     ]);
+    const budgets = new Map<string, BudgetMonth>(window.map((m, i) => [m, budgetList[i]!]));
     const balances = await Promise.all(
       accounts.map(async (a) => [a.id, await actual.getAccountBalance(a.id, day)] as const),
     );
 
-    return buildMonthlyReport({
+    const report = buildMonthlyReport({
       month,
       asOf: day,
-      budget,
+      budgets,
       ledger,
       accounts,
       balancesAsOf: new Map(balances),
       seen: null,
       ...(this.options.config ? { config: this.options.config } : {}),
     });
+    if (report.discrepancies.length > 0) {
+      this.options.warn?.('report disagrees with Actual', {
+        month,
+        discrepancies: report.discrepancies,
+      });
+    }
+    return report;
   }
 }

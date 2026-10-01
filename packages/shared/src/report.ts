@@ -46,7 +46,7 @@ export interface ReportCategory {
   readonly id: string;
   readonly name: string;
   readonly groupId: string;
-  /** Budgeted in Actual, or the 6-month average when `budgetSource` is 'average'. */
+  /** Budgeted in Actual, or the average over `headline.averageMonths` months when `budgetSource` is 'average'. */
   readonly reference: number;
   readonly spent: number;
   readonly remaining: number;
@@ -76,7 +76,8 @@ export interface ReportTransaction {
   readonly payee: string | null;
   readonly categoryId: string | null;
   readonly accountId: string;
-  readonly kind: 'income' | 'spending';
+  /** 'uncategorised' counts toward no total, as in Actual's budget. */
+  readonly kind: 'income' | 'spending' | 'uncategorised';
   /** Not present at the previous check-in this month. */
   readonly isNew: boolean;
 }
@@ -154,12 +155,29 @@ export interface MonthlyReport {
   /** The check-in is on or after the month's last day. */
   readonly closed: boolean;
   readonly budgetSource: BudgetSource;
+  /**
+   * Categories where Actual's budget and the transactions disagree on what was
+   * spent. Empty when the report and Actual agree, which is the expected case;
+   * anything here means a rule in the report differs from Actual's.
+   */
+  readonly discrepancies: readonly {
+    readonly categoryId: string;
+    readonly name: string;
+    readonly actual: number;
+    readonly ledger: number;
+  }[];
   readonly headline: {
     readonly current: MonthTotals;
     /** Last month up to the same day. */
     readonly lastMonthSameDay: MonthTotals;
-    /** The average of the previous 6 months, whole months. */
+    /**
+     * The average of the previous 6 months, counting only complete months
+     * with data: the month the data starts in is left out unless it starts in
+     * its first days. Null when there is no such month.
+     */
     readonly average: MonthTotals | null;
+    /** How many months `average` covers, 0 to 6. */
+    readonly averageMonths: number;
     readonly reference: number;
     readonly expectedByNow: number;
     readonly projectedSpending: number;

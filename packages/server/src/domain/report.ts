@@ -47,8 +47,17 @@ export interface ReportInput {
   readonly month: string;
   /** The check-in day, inside `month`. */
   readonly asOf: string;
-  readonly budget: BudgetMonth;
-  /** Every transaction from the 1st of the month 12 months back up to `asOf`. */
+  /**
+   * Actual's own budget for this month and as many of the previous 11 as it
+   * has. Every category and month total on the screen comes from here, so
+   * each one is a number the user can find on Actual's Budget page.
+   */
+  readonly budgets: ReadonlyMap<string, BudgetMonth>;
+  /**
+   * Every transaction from the 1st of the month 12 months back to the end of
+   * this month. Used for what Actual does not total for us: the shape of a
+   * month, payees, recurring charges, and a cross-check of Actual's totals.
+   */
   readonly ledger: readonly LedgerTransaction[];
   readonly accounts: readonly ActualAccountInfo[];
   /** Each account's balance at the end of `asOf`. */
@@ -61,17 +70,20 @@ export interface ReportInput {
   readonly config?: ReportConfig;
 }
 
-type Kind = 'income' | 'spending' | 'ignore';
+type Kind = 'income' | 'spending' | 'uncategorised' | 'ignore';
 
 /** One transaction, classified once, with spending made positive. */
 export interface Entry {
   readonly t: LedgerTransaction;
-  readonly kind: 'income' | 'spending';
-  /** Income: the inflow. Spending: the outflow, so a refund is negative. */
+  readonly kind: 'income' | 'spending' | 'uncategorised';
+  /** Income: the inflow. Otherwise the outflow, so a refund is negative. */
   readonly value: number;
   readonly month: string;
   readonly day: number;
 }
+
+/** The income category Actual creates for opening balances. */
+const STARTING_BALANCES = 'starting balances';
 
 const SEVERITY_ORDER: Record<InsightSeverity, number> = {
   critical: 0,
@@ -83,20 +95,35 @@ const SEVERITY_ORDER: Record<InsightSeverity, number> = {
 /**
  * The accounting rules, in one place because each one moves the totals:
  *
+ * - an account's opening balance is neither income nor spending, although
+ *   Actual books it to an income category
  * - an off-budget account never counts toward income or spending, only net worth
  * - a transfer with no category is money moving between your own accounts;
  *   one *with* a category is how Actual books on-budget → off-budget, and that
  *   is spending
  * - a category in an income group is income
- * - an uncategorised inflow is income, an uncategorised outflow is spending,
- *   and both are counted so the screen can ask for them to be categorised
+ * - anything else without a category is neither income nor spending, exactly
+ *   as Actual's budget treats it; it is counted on its own so the screen can
+ *   ask for it to be categorised, and it never moves a total
  * - a refund in a spending category reduces that category
  */
 export function classify(t: LedgerTransaction, incomeCategories: ReadonlySet<string>): Kind {
+  // Money that was already there when the account was added to Actual.
+  if (t.startingBalance) return 'ignore';
   if (t.offbudget) return 'ignore';
   if (t.transferId !== null && t.categoryId === null) return 'ignore';
-  if (t.categoryId !== null) return incomeCategories.has(t.categoryId) ? 'income' : 'spending';
-  return t.amount > 0 ? 'income' : 'spending';
+  if (t.categoryId === null) return 'uncategorised';
+  return incomeCategories.has(t.categoryId) ? 'income' : 'spending';
+}
+
+/** A category whose total here and in Actual's budget disagree. */
+export interface Discrepancy {
+  readonly categoryId: string;
+  readonly name: string;
+  /** Spending as Actual's budget reports it. */
+  readonly actual: number;
+  /** Spending summed from the transactions. */
+  readonly ledger: number;
 }
 
 export function addMonths(month: string, delta: number): string {
@@ -167,9 +194,11 @@ function shareAt(curve: readonly number[] | null, day: number, length: number): 
 
 export function buildMonthlyReport(input: ReportInput): MonthlyReport {
   const config = input.config ?? DEFAULT_REPORT_CONFIG;
-  const { month, budget } = input;
+  const { month, budgets } = input;
   const asOf = toIsoDate(input.asOf);
   if (asOf.slice(0, 7) !== month) throw new Error(`asOf ${asOf} is not in ${month}`);
+  const budget = budgets.get(month);
+  if (!budget) throw new Error(`no budget for ${month}`);
 
   const length = monthLength(month);
   const day = Number(asOf.slice(8, 10));
@@ -197,13 +226,29 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     }
   }
 
+  // Every month's income categories, so an old month classifies by its own.
+  // Actual books an account's opening balance to its "Starting Balances"
+  // income category, and not every opening balance carries the flag (one
+  // entered by hand does not), so the category marks one too.
+  const openingCategories = new Set<string>();
+  for (const b of budgets.values()) {
+    for (const g of b.groups) {
+      if (!g.isIncome) continue;
+      for (const c of g.categories) {
+        incomeCategories.add(c.id);
+        if (c.name.trim().toLowerCase() === STARTING_BALANCES) openingCategories.add(c.id);
+      }
+    }
+  }
+  const isOpening = (t: LedgerTransaction) =>
+    t.startingBalance || (t.categoryId !== null && openingCategories.has(t.categoryId));
+
   // ── Classify every transaction once ───────────────────────────────────────
-  const entries: Entry[] = [];
+  const allEntries: Entry[] = [];
   for (const t of input.ledger) {
-    if (t.date > asOf) continue;
-    const kind = classify(t, incomeCategories);
+    const kind = isOpening(t) ? 'ignore' : classify(t, incomeCategories);
     if (kind === 'ignore') continue;
-    entries.push({
+    allEntries.push({
       t,
       kind,
       value: kind === 'income' ? t.amount : -t.amount,
@@ -211,6 +256,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
       day: Number(t.date.slice(8, 10)),
     });
   }
+  const entries = allEntries.filter((e) => e.t.date <= asOf);
 
   const inMonth = (m: string, uptoDay = 31) =>
     entries.filter((e) => e.month === m && e.day <= uptoDay);
@@ -218,15 +264,46 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     list.filter((e) => e.kind === kind).reduce((s, e) => s + e.value, 0);
 
   const current = inMonth(month);
-  const monthsWithData = new Set(entries.map((e) => e.month));
+
+  /**
+   * A month's totals as Actual's budget states them: income is what its
+   * income categories received, spending what its expense categories spent.
+   * A month Actual has no budget for falls back to the same sums over the
+   * transactions, by the same rules.
+   */
+  const monthTotals = (m: string): MonthTotals => {
+    const b = budgets.get(m);
+    const partial = m === month && !closed;
+    if (!b) {
+      const list = inMonth(m);
+      return totals(m, sumKind(list, 'income'), sumKind(list, 'spending'), partial);
+    }
+    const cats = b.groups.flatMap((g) => g.categories);
+    // Actual counts an opening balance as income received; this does not.
+    const openingBalances = input.ledger
+      .filter(
+        (t) =>
+          isOpening(t) &&
+          t.date.startsWith(m) &&
+          t.categoryId !== null &&
+          incomeCategories.has(t.categoryId),
+      )
+      .reduce((s, t) => s + t.amount, 0);
+    return totals(
+      m,
+      cats.filter((c) => c.isIncome).reduce((s, c) => s + c.activity, 0) - openingBalances,
+      // `0 -` rather than unary minus, so an empty month is 0 and not -0.
+      0 - cats.filter((c) => !c.isIncome).reduce((s, c) => s + c.activity, 0),
+      partial,
+    );
+  };
+  const hasData = (m: string) => {
+    const t = monthTotals(m);
+    return t.income !== 0 || t.spending !== 0;
+  };
 
   // ── Headline ──────────────────────────────────────────────────────────────
-  const currentTotals = totals(
-    month,
-    sumKind(current, 'income'),
-    sumKind(current, 'spending'),
-    !closed,
-  );
+  const currentTotals = monthTotals(month);
   const sameDayLast = inMonth(previousMonth, day);
   const lastMonthSameDay = totals(
     previousMonth,
@@ -235,19 +312,27 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     true,
   );
 
-  const averageMonths = history6.filter((m) => monthsWithData.has(m));
+  // The month the data starts in is only part of a month unless it starts in
+  // its first days, so it never counts toward an average: one transaction on
+  // the 10th of July is not what a typical July looks like.
+  const firstDate = input.ledger
+    .filter((t) => !isOpening(t))
+    .reduce<string | null>((min, t) => (min === null || t.date < min ? t.date : min), null);
+  const complete = (m: string) =>
+    firstDate !== null &&
+    (m > firstDate.slice(0, 7) ||
+      (m === firstDate.slice(0, 7) && Number(firstDate.slice(8, 10)) <= 3));
+  const averageMonths = history6.filter((m) => complete(m) && hasData(m));
   const average =
     averageMonths.length === 0
       ? null
       : totals(
           `${history6[0]}..${history6[5]}`,
           Math.round(
-            averageMonths.reduce((s, m) => s + sumKind(inMonth(m), 'income'), 0) /
-              averageMonths.length,
+            averageMonths.reduce((s, m) => s + monthTotals(m).income, 0) / averageMonths.length,
           ),
           Math.round(
-            averageMonths.reduce((s, m) => s + sumKind(inMonth(m), 'spending'), 0) /
-              averageMonths.length,
+            averageMonths.reduce((s, m) => s + monthTotals(m).spending, 0) / averageMonths.length,
           ),
           false,
         );
@@ -271,10 +356,27 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
       if (e.kind === 'spending') map.set(e.t.categoryId, (map.get(e.t.categoryId) ?? 0) + e.value);
     return map;
   };
-  const spentByMonth = new Map(window12.concat(history6).map((m) => [m, spentBy(inMonth(m))]));
+  /** Per category, Actual's own `spent` where it has the month. */
+  const spentIn = (m: string) => {
+    const b = budgets.get(m);
+    if (!b) return spentBy(inMonth(m));
+    const map = new Map<string | null, number>();
+    for (const g of b.groups)
+      if (!g.isIncome) for (const c of g.categories) map.set(c.id, 0 - c.activity);
+    return map;
+  };
+  const spentByMonth = new Map(window12.concat(history6).map((m) => [m, spentIn(m)]));
   const currentSpent = spentByMonth.get(month)!;
 
-  const budgetSource: BudgetSource = budget.totalBudgeted > 0 ? 'actual' : 'average';
+  // Decided from the categories, not from `totalBudgeted`: an envelope budget
+  // reports that total negative (it is subtracted from "To budget"), so a
+  // sign test on it reads a real budget as no budget at all. Any amount
+  // budgeted in any expense category means the user's own budget is used.
+  const budgetSource: BudgetSource = budget.groups.some(
+    (g) => !g.isIncome && g.categories.some((c) => c.budgeted !== 0),
+  )
+    ? 'actual'
+    : 'average';
 
   const categories: ReportCategory[] = [];
   for (const [id, info] of categoryInfo) {
@@ -335,11 +437,30 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     .filter((g) => g.spent !== 0 || g.reference !== 0)
     .sort((a, b) => b.spent - a.spent);
 
-  const uncategorisedEntries = current.filter((e) => e.t.categoryId === null);
+  const uncategorisedEntries = current.filter((e) => e.kind === 'uncategorised');
   const uncategorised = {
     count: uncategorisedEntries.length,
     amount: uncategorisedEntries.reduce((s, e) => s + Math.abs(e.t.amount), 0),
   };
+
+  // Cross-check Actual's totals against the transactions, over the whole
+  // month either side of the check-in day, as Actual counts it. A mismatch
+  // means a rule here differs from Actual's, and the screen says so rather
+  // than showing two sources that silently disagree.
+  const ledgerSpent = spentBy(allEntries.filter((e) => e.month === month));
+  const discrepancies: Discrepancy[] = [];
+  for (const [id, info] of categoryInfo) {
+    const fromActual = currentSpent.get(id) ?? 0;
+    const fromLedger = ledgerSpent.get(id) ?? 0;
+    if (fromActual !== fromLedger) {
+      discrepancies.push({
+        categoryId: id,
+        name: info.name,
+        actual: fromActual,
+        ledger: fromLedger,
+      });
+    }
+  }
 
   const reference = categories.reduce((s, c) => s + c.reference, 0);
   const expectedByNow = categories.reduce((s, c) => s + c.expectedByNow, 0);
@@ -366,10 +487,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
   }
 
   // ── Trend ─────────────────────────────────────────────────────────────────
-  const trend = window12.map((m) => {
-    const list = inMonth(m);
-    return totals(m, sumKind(list, 'income'), sumKind(list, 'spending'), m === month && !closed);
-  });
+  const trend = window12.map(monthTotals);
 
   // ── Transactions ──────────────────────────────────────────────────────────
   const seen = input.seen ?? null;
@@ -387,7 +505,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     .sort((a, b) => b.t.date.localeCompare(a.t.date) || a.t.id.localeCompare(b.t.id))
     .map(toReportTransaction);
   const largest = current
-    .filter((e) => e.kind === 'spending' && e.value > 0)
+    .filter((e) => e.kind !== 'income' && e.value > 0)
     .sort((a, b) => b.value - a.value)
     .slice(0, 10)
     .map(toReportTransaction);
@@ -473,10 +591,12 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     daysInMonth: length,
     closed,
     budgetSource,
+    discrepancies,
     headline: {
       current: currentTotals,
       lastMonthSameDay,
       average,
+      averageMonths: averageMonths.length,
       reference,
       expectedByNow,
       projectedSpending,

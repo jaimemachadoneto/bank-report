@@ -118,6 +118,12 @@ export interface LedgerTransaction {
   readonly notes: string | null;
   readonly offbudget: boolean;
   readonly transferId: string | null;
+  /**
+   * Actual's own opening-balance entry for an account. It is booked to the
+   * "Starting Balances" income category, but it is money that was already
+   * there, not money earned.
+   */
+  readonly startingBalance: boolean;
 }
 
 export interface ImportTransaction {

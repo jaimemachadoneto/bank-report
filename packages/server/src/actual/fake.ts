@@ -25,6 +25,7 @@ function newId(prefix: string): string {
 /** A transaction as a test or the seed writes it: the category rides along. */
 export type FakeTransactionInput = Partial<ActualTransaction> & {
   readonly category?: string | null;
+  readonly startingBalance?: boolean;
 };
 
 export interface FakeSeed {
@@ -62,6 +63,7 @@ export class FakeActual implements ActualPort {
   private transactions: ActualTransaction[] = [];
   /** Kept beside the transaction because the port's own shape has no category. */
   private readonly categoryOf = new Map<string, string | null>();
+  private readonly startingBalances = new Set<string>();
   private readonly groups: FakeCategoryGroup[] = [];
   /** `${month}:${categoryId}` -> budgeted cents. */
   private readonly budgeted = new Map<string, number>();
@@ -118,6 +120,7 @@ export class FakeActual implements ActualPort {
     };
     this.transactions.push(txn);
     this.categoryOf.set(txn.id, partial.category ?? null);
+    if (partial.startingBalance) this.startingBalances.add(txn.id);
     return txn;
   }
 
@@ -412,13 +415,15 @@ export class FakeActual implements ActualPort {
         .reduce((total, c) => total + pick(c), 0);
 
     const totalIncome = sum(true, (c) => c.activity);
-    const totalBudgeted = sum(false, (c) => c.budgeted);
+    // Negative, as Actual's envelope budget reports it: `total-budgeted` is
+    // the negated sum of the group budgets.
+    const totalBudgeted = -sum(false, (c) => c.budgeted);
     return {
       month,
       totalBudgeted,
       totalIncome,
       totalSpent: sum(false, (c) => c.activity),
-      toBudget: totalIncome - totalBudgeted,
+      toBudget: totalIncome + totalBudgeted,
       groups,
     };
   }
@@ -437,6 +442,7 @@ export class FakeActual implements ActualPort {
         notes: t.notes,
         offbudget: offbudget.has(t.account),
         transferId: t.transferId,
+        startingBalance: this.startingBalances.has(t.id),
       }));
   }
 
