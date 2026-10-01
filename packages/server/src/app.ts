@@ -41,6 +41,7 @@ import { LayoutRefusedError, type Pipeline } from './services/pipeline.js';
 import { PushRefusedError, type PushService } from './services/push.js';
 import { TransferService } from './services/transfers.js';
 import { RestoreRefusedError } from './services/restore.js';
+import { ReportRefusedError, ReportService } from './services/report.js';
 
 export interface AppDeps {
   readonly config: Config;
@@ -51,6 +52,8 @@ export interface AppDeps {
   readonly backups: BackupService;
   /** Defaulted rather than required: a test app needs no opinion about it. */
   readonly transfers?: TransferService;
+  /** Defaulted like `transfers`; a test injects one to pin today's date. */
+  readonly report?: ReportService;
   /** Absent when originals are not retained; the layout escape hatch needs them. */
   readonly blobs?: BlobStore;
   /**
@@ -346,6 +349,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
 
   registerLayout(app, deps);
   registerBackups(app, deps);
+  registerReport(app, deps);
 
   app.get('/api/identities', async () => ({
     identities: deps.repo.listIdentitiesWithNames(),
@@ -462,6 +466,34 @@ function sanitizeFilename(name: string): string {
  * boot before SQLite is opened. That is what keeps the destructive step away
  * from a process that is holding the file.
  */
+/** A refused report is a fact about the request, not a server fault. */
+const REPORT_STATUS: Record<ReportRefusedError['code'], number> = {
+  bad_month: 400,
+  bad_date: 400,
+  future: 422,
+};
+
+function registerReport(app: FastifyInstance, deps: AppDeps): void {
+  const report = deps.report ?? new ReportService({ actual: deps.actual });
+
+  app.get('/api/report/months', async () => report.months());
+
+  app.get('/api/report/:month', async (req, reply) => {
+    const { month } = req.params as { month: string };
+    const query = req.query as { asOf?: string; refresh?: string };
+    try {
+      return await report.build(month, query.asOf, query.refresh === '1');
+    } catch (error) {
+      if (error instanceof ReportRefusedError) {
+        return reply
+          .code(REPORT_STATUS[error.code])
+          .send({ error: error.message, code: error.code });
+      }
+      throw error;
+    }
+  });
+}
+
 function registerBackups(app: FastifyInstance, deps: AppDeps): void {
   const { backups, repo } = deps;
 

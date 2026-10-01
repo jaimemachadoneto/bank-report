@@ -5,10 +5,14 @@ import type {
   ActualPayee,
   ActualPort,
   ActualTransaction,
+  BudgetCategory,
+  BudgetGroup,
+  BudgetMonth,
   ImportOptions,
   ImportResult,
   ImportTransaction,
   TransferLeg,
+  LedgerTransaction,
   TransferLinkOutcome,
   UpdatedPreviewEntry,
 } from './port.js';
@@ -335,6 +339,50 @@ export class ActualGateway implements ActualPort {
     });
   }
 
+  async getBudgetMonths(): Promise<readonly string[]> {
+    return this.run(async (api) => api.getBudgetMonths());
+  }
+
+  async getBudgetMonth(month: string): Promise<BudgetMonth> {
+    return this.run(async (api) => toBudgetMonth(await api.getBudgetMonth(month)));
+  }
+
+  async getLedger(start: string, end: string): Promise<readonly LedgerTransaction[]> {
+    return this.run(async (api) => {
+      const { data } = (await api.aqlQuery(
+        api
+          .q('transactions')
+          // `inline` is the default, spelled out because it is the point: split
+          // children come back as rows and their parent does not, which is the
+          // opposite of what the matcher wants and exactly what a report wants.
+          .filter({ date: { $gte: start, $lte: end }, is_parent: false })
+          .select([
+            'id',
+            'account',
+            'date',
+            'amount',
+            { payee_name: 'payee.name' },
+            'category',
+            'notes',
+            'transfer_id',
+            { offbudget: 'account.offbudget' },
+          ])
+          .options({ splits: 'inline' }),
+      )) as { data: LedgerRow[] };
+      return data.map((row) => ({
+        id: row.id,
+        account: row.account,
+        date: row.date,
+        amount: row.amount ?? 0,
+        payeeName: row.payee_name,
+        categoryId: row.category,
+        notes: row.notes,
+        offbudget: row.offbudget === true || row.offbudget === 1,
+        transferId: row.transfer_id,
+      }));
+    });
+  }
+
   async sync(): Promise<void> {
     await this.run(async (api) => api.sync());
   }
@@ -344,6 +392,61 @@ export class ActualGateway implements ActualPort {
     if (!this.ready) return;
     await this.run(async (api) => api.shutdown());
   }
+}
+
+interface LedgerRow {
+  id: string;
+  account: string;
+  date: string;
+  amount: number | null;
+  payee_name: string | null;
+  category: string | null;
+  notes: string | null;
+  transfer_id: string | null;
+  offbudget: boolean | number | null;
+}
+
+type RawBudgetMonth = Awaited<ReturnType<ActualApi['getBudgetMonth']>>;
+type RawRecord = Record<string, unknown>;
+
+/**
+ * The upstream type stops at `Record<string, unknown>` below the group, so the
+ * fields are read defensively. Shape verified against @actual-app/api 26.9.0's
+ * `api/budget-month` handler: an expense group's categories carry `budgeted`,
+ * `spent`, `balance`, `carryover`; an income group's carry `received` instead
+ * of `spent`, and on an envelope budget no `budgeted` at all.
+ */
+function toBudgetMonth(raw: RawBudgetMonth): BudgetMonth {
+  return {
+    month: raw.month,
+    totalBudgeted: raw.totalBudgeted,
+    totalIncome: raw.totalIncome,
+    totalSpent: raw.totalSpent,
+    toBudget: raw.toBudget,
+    groups: raw.categoryGroups.map((group): BudgetGroup => {
+      const isIncome = group.is_income === true;
+      return {
+        id: String(group.id),
+        name: String(group.name),
+        isIncome,
+        hidden: group.hidden === true,
+        categories: (group.categories ?? []).map((c: RawRecord): BudgetCategory => ({
+          id: String(c.id),
+          name: String(c.name),
+          groupId: String(group.id),
+          isIncome,
+          hidden: c.hidden === true,
+          budgeted: numberOr0(c.budgeted),
+          activity: numberOr0(isIncome ? c.received : c.spent),
+          balance: numberOr0(c.balance),
+        })),
+      };
+    }),
+  };
+}
+
+function numberOr0(value: unknown): number {
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0;
 }
 
 function transactionFields(query: ReturnType<ActualApi['q']>): ReturnType<ActualApi['q']> {
