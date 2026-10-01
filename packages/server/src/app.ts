@@ -474,7 +474,12 @@ const REPORT_STATUS: Record<ReportRefusedError['code'], number> = {
 };
 
 function registerReport(app: FastifyInstance, deps: AppDeps): void {
-  const report = deps.report ?? new ReportService({ actual: deps.actual });
+  const report =
+    deps.report ??
+    new ReportService({
+      actual: deps.actual,
+      warn: (message, detail) => app.log.warn(detail, message),
+    });
 
   app.get('/api/report/months', async () => report.months());
 

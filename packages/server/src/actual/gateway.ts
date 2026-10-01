@@ -366,6 +366,7 @@ export class ActualGateway implements ActualPort {
             'notes',
             'transfer_id',
             { offbudget: 'account.offbudget' },
+            'starting_balance_flag',
           ])
           .options({ splits: 'inline' }),
       )) as { data: LedgerRow[] };
@@ -379,6 +380,7 @@ export class ActualGateway implements ActualPort {
         notes: row.notes,
         offbudget: row.offbudget === true || row.offbudget === 1,
         transferId: row.transfer_id,
+        startingBalance: row.starting_balance_flag === true || row.starting_balance_flag === 1,
       }));
     });
   }
@@ -404,6 +406,7 @@ interface LedgerRow {
   notes: string | null;
   transfer_id: string | null;
   offbudget: boolean | number | null;
+  starting_balance_flag: boolean | number | null;
 }
 
 type RawBudgetMonth = Awaited<ReturnType<ActualApi['getBudgetMonth']>>;

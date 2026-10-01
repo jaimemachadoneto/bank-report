@@ -418,13 +418,17 @@ export const en = {
       income: 'Income',
       spent: 'Spent',
       ofReference: (amount: string) => `of ${amount} budgeted`,
+      ofAverage: (amount: string, months: number) =>
+        `of ${amount}, your average over ${months === 1 ? 'the last month' : `${months} months`}`,
       expected: (amount: string) => `A typical month has spent ${amount} by today`,
       vsLastMonth: 'vs same day last month',
-      vsAverage: 'vs 6-month average',
+      vsAverage: 'vs average',
       savingsRate: 'Savings rate',
       projected: (amount: string) => `Heading for ${amount} this month`,
-      averageReference:
-        'Actual has no budget amounts for this month, so each category is compared with its own 6-month average.',
+      averageReference: (months: number) =>
+        months === 0
+          ? 'Actual has no budget amounts for this month, and there is not yet a complete month to compare with.'
+          : `Actual has no budget amounts for this month, so each category is compared with its average over ${months === 1 ? 'the last complete month' : `the last ${months} complete months`}.`,
     },
     sections: {
       insights: 'What stands out',
@@ -478,6 +482,11 @@ export const en = {
     lastMonth: (amount: string) => `last month ${amount}`,
     count: (n: number) => (n === 1 ? '1 payment' : `${n} payments`),
     uncategorised: 'Uncategorised',
+    groupFigures: (spent: string, reference: string) => `${spent} of ${reference} budgeted`,
+    groupFiguresAverage: (spent: string, reference: string) => `${spent} of ${reference} average`,
+    discrepancy: (names: string) =>
+      `These categories add up differently here than in Actual, so their figures follow Actual: ${names}. Please tell us, this is a bug.`,
+    uncategorisedNote: 'Not counted in income or spending until it has a category',
     other: 'Other',
     total: 'Total',
     noInsights: 'Nothing unusual so far this month.',

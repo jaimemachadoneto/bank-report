@@ -219,7 +219,14 @@ function Report({ report, onOpenInbox }: { report: MonthlyReport; onOpenInbox: (
 
       <Hero report={report} money={money} typicalByNow={typicalByNow} />
 
-      {report.budgetSource === 'average' && <Notice>{t.report.hero.averageReference}</Notice>}
+      {report.budgetSource === 'average' && (
+        <Notice>{t.report.hero.averageReference(report.headline.averageMonths)}</Notice>
+      )}
+      {report.discrepancies.length > 0 && (
+        <Notice tone="warn">
+          {t.report.discrepancy(report.discrepancies.map((d) => d.name).join(', '))}
+        </Notice>
+      )}
 
       <Section id="insights" title={t.report.sections.insights} index={1}>
         {report.insights.length === 0 ? (
@@ -495,7 +502,12 @@ function Hero({
             <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 text-xs text-fg-muted">
               <span>
                 <span className="tnum font-medium text-fg">{money(current.spending)}</span>{' '}
-                {t.report.hero.ofReference(money(report.headline.reference))}
+                {report.budgetSource === 'actual'
+                  ? t.report.hero.ofReference(money(report.headline.reference))
+                  : t.report.hero.ofAverage(
+                      money(report.headline.reference),
+                      report.headline.averageMonths,
+                    )}
               </span>
               {!report.closed && (
                 <span>{t.report.hero.projected(money(report.headline.projectedSpending))}</span>
@@ -722,7 +734,9 @@ function BudgetList({
                 {g.name}
               </span>
               <span className="tnum text-fg-muted">
-                {money(g.spent)} / {money(g.reference)}
+                {(report.budgetSource === 'actual'
+                  ? t.report.groupFigures
+                  : t.report.groupFiguresAverage)(money(g.spent), money(g.reference))}
               </span>
             </div>
             <div className="space-y-1">
@@ -741,8 +755,11 @@ function BudgetList({
         );
       })}
       {report.uncategorised.count > 0 && (
-        <div className="flex items-center justify-between rounded-lg border border-dashed border-line-strong px-3 py-2 text-sm">
-          <Status tone="warn">{t.report.uncategorised}</Status>
+        <div className="flex items-center justify-between gap-3 rounded-lg border border-dashed border-line-strong px-3 py-2 text-sm">
+          <div>
+            <Status tone="warn">{t.report.uncategorised}</Status>
+            <div className="text-2xs text-fg-subtle">{t.report.uncategorisedNote}</div>
+          </div>
           <span className="tnum font-medium">{money(report.uncategorised.amount)}</span>
         </div>
       )}
@@ -833,19 +850,6 @@ function WhereItWent({
         value: rest.reduce((s, g) => s + g.spent, 0),
         color: 'var(--color-fg-subtle)',
       });
-    }
-    if (report.uncategorised.amount > 0) {
-      const uncategorisedSpend = report.transactions
-        .filter((x) => x.categoryId === null && x.kind === 'spending')
-        .reduce((s, x) => s - x.amount, 0);
-      if (uncategorisedSpend > 0) {
-        list.push({
-          id: 'uncategorised',
-          label: t.report.uncategorised,
-          value: uncategorisedSpend,
-          color: 'var(--color-line-strong)',
-        });
-      }
     }
     return list;
   }, [report, groupColor, t]);

@@ -21,6 +21,7 @@ function txn(o: Partial<LedgerTransaction> & { date: string; amount: number }): 
     notes: null,
     offbudget: false,
     transferId: null,
+    startingBalance: false,
     ...o,
   };
 }
@@ -37,7 +38,19 @@ function account(o: Partial<ActualAccountInfo> & { id: string }): ActualAccountI
   };
 }
 
-function budget(month: string, amounts: Partial<Record<string, number>> = {}): BudgetMonth {
+/**
+ * A month of Actual's budget. Activity is what Actual itself would report:
+ * the sum of the month's on-budget transactions in each category.
+ */
+function budget(
+  month: string,
+  amounts: Partial<Record<string, number>> = {},
+  ledger: readonly LedgerTransaction[] = [],
+): BudgetMonth {
+  const activity = (id: string) =>
+    ledger
+      .filter((t) => t.date.startsWith(month) && !t.offbudget && t.categoryId === id)
+      .reduce((s, t) => s + t.amount, 0);
   const cat = (id: string, name: string, groupId: string, isIncome = false) => ({
     id,
     name,
@@ -45,12 +58,13 @@ function budget(month: string, amounts: Partial<Record<string, number>> = {}): B
     isIncome,
     hidden: false,
     budgeted: amounts[id] ?? 0,
-    activity: 0,
+    activity: activity(id),
     balance: 0,
   });
   return {
     month,
-    totalBudgeted: Object.values(amounts).reduce((s: number, v) => s + (v ?? 0), 0),
+    // Negative, exactly as Actual's envelope budget reports it.
+    totalBudgeted: -Object.values(amounts).reduce((s: number, v) => s + (v ?? 0), 0),
     totalIncome: 0,
     totalSpent: 0,
     toBudget: 0,
@@ -122,14 +136,29 @@ function history(until: string, count: number) {
   ).flat();
 }
 
+const DEFAULT_AMOUNTS = { rent: 80000, groceries: 40000, utilities: 6000, eating: 10000 };
+
+/** Budgets for the report month and the 11 before it, as Actual would hold them. */
 function input(
-  o: Partial<ReportInput> & { month: string; asOf: string; ledger: LedgerTransaction[] },
+  o: Partial<ReportInput> & {
+    month: string;
+    asOf: string;
+    ledger: LedgerTransaction[];
+    amounts?: Partial<Record<string, number>>;
+  },
 ): ReportInput {
+  const { amounts = DEFAULT_AMOUNTS, ...rest } = o;
+  const budgets = new Map(
+    Array.from({ length: 12 }, (_, i) => addMonths(o.month, i - 11)).map((m) => [
+      m,
+      budget(m, m === o.month ? amounts : {}, o.ledger),
+    ]),
+  );
   return {
-    budget: budget(o.month, { rent: 80000, groceries: 40000, utilities: 6000, eating: 10000 }),
+    budgets,
     accounts: [account({ id: CHECKING })],
     balancesAsOf: new Map([[CHECKING, 500000]]),
-    ...o,
+    ...rest,
   };
 }
 
@@ -164,12 +193,13 @@ describe('classify', () => {
       ),
     ).toBe('spending');
   });
-  it('treats an income category as income and an uncategorised inflow as income', () => {
+  it('treats an income category as income and leaves uncategorised money out of both', () => {
     expect(classify(txn({ date: '2026-10-01', amount: 100, categoryId: 'salary' }), income)).toBe(
       'income',
     );
-    expect(classify(txn({ date: '2026-10-01', amount: 100 }), income)).toBe('income');
-    expect(classify(txn({ date: '2026-10-01', amount: -100 }), income)).toBe('spending');
+    // As Actual's budget does: money with no category is neither.
+    expect(classify(txn({ date: '2026-10-01', amount: 100 }), income)).toBe('uncategorised');
+    expect(classify(txn({ date: '2026-10-01', amount: -100 }), income)).toBe('uncategorised');
   });
 });
 
@@ -218,7 +248,11 @@ describe('buildMonthlyReport', () => {
   });
 
   it('does not call rent on the 1st overspending, because the typical month pays it then too', () => {
-    const ledger = [...history('2026-09', 6), ...steadyMonth('2026-10')];
+    // Only what has happened by the 2nd: Actual cannot hold the rest of the month yet.
+    const ledger = [
+      ...history('2026-09', 6),
+      ...steadyMonth('2026-10').filter((t) => t.date <= '2026-10-02'),
+    ];
     const report = buildMonthlyReport(input({ month: '2026-10', asOf: '2026-10-02', ledger }));
     const rent = report.categories.find((c) => c.id === 'rent')!;
 
@@ -245,7 +279,7 @@ describe('buildMonthlyReport', () => {
         month,
         asOf: '2026-10-08',
         ledger,
-        budget: budget(month, { rent: 80000, groceries: 40000, utilities: 6000 }),
+        amounts: { rent: 80000, groceries: 40000, utilities: 6000 },
       }),
     );
     const status = Object.fromEntries(report.categories.map((c) => [c.id, c.status]));
@@ -263,7 +297,7 @@ describe('buildMonthlyReport', () => {
         month: '2026-09',
         asOf: '2026-09-30',
         ledger: history('2026-09', 7),
-        budget: budget('2026-09'),
+        amounts: {},
       }),
     );
     expect(report.budgetSource).toBe('average');
@@ -360,7 +394,7 @@ describe('buildMonthlyReport', () => {
         month: '2026-09',
         asOf: '2026-09-30',
         ledger,
-        budget: budget('2026-09', { rent: 90000, groceries: 50000, utilities: 6000, eating: 5000 }),
+        amounts: { rent: 90000, groceries: 50000, utilities: 6000, eating: 5000 },
       }),
     );
     const good = report.insights.filter((i) => i.severity === 'good').map((i) => i.kind);
@@ -431,5 +465,128 @@ describe('buildMonthlyReport', () => {
       'g-home': 1,
     });
     expect(report.groups[0]?.id).toBe('g-home');
+  });
+
+  it("shows Actual's own totals, so every figure can be found on its Budget page", () => {
+    const ledger = [...history('2026-09', 6), ...steadyMonth('2026-10')];
+    const base = input({ month: '2026-10', asOf: '2026-10-31', ledger });
+    // Actual says something the transactions do not: its number wins on
+    // screen, and the disagreement is reported rather than hidden.
+    const october = base.budgets.get('2026-10')!;
+    const budgets = new Map(base.budgets).set('2026-10', {
+      ...october,
+      groups: october.groups.map((g) => ({
+        ...g,
+        categories: g.categories.map((c) =>
+          c.id === 'groceries' ? { ...c, activity: -45000 } : c,
+        ),
+      })),
+    });
+    const report = buildMonthlyReport({ ...base, budgets });
+
+    expect(report.categories.find((c) => c.id === 'groceries')?.spent).toBe(45000);
+    expect(report.groups.find((g) => g.id === 'g-food')).toMatchObject({
+      spent: 46299,
+      reference: 50000,
+    });
+    expect(report.headline.current.spending).toBe(132299);
+    expect(report.discrepancies).toEqual([
+      { categoryId: 'groceries', name: 'Groceries', actual: 45000, ledger: 40000 },
+    ]);
+  });
+
+  it('finds no discrepancy when the transactions are the ones Actual counted', () => {
+    const ledger = [...history('2026-09', 6), ...steadyMonth('2026-10')];
+    const report = buildMonthlyReport(input({ month: '2026-10', asOf: '2026-10-12', ledger }));
+    expect(report.discrepancies).toEqual([]);
+  });
+
+  it('keeps uncategorised money out of income and spending, and counts it separately', () => {
+    const ledger = [
+      ...history('2026-09', 6),
+      ...steadyMonth('2026-10'),
+      txn({ date: '2026-10-03', amount: 500000, payeeName: 'Unknown transfer in' }),
+      txn({ date: '2026-10-04', amount: -2500, payeeName: 'Kiosk' }),
+    ];
+    const report = buildMonthlyReport(input({ month: '2026-10', asOf: '2026-10-31', ledger }));
+    expect(report.headline.current).toMatchObject({ income: 250000, spending: 127299 });
+    expect(report.uncategorised).toEqual({ count: 2, amount: 502500 });
+    expect(report.trend.at(-1)).toMatchObject({ income: 250000, spending: 127299 });
+  });
+
+  it('uses the budget set in Actual, although Actual reports its total as negative', () => {
+    const report = buildMonthlyReport(
+      input({ month: '2026-09', asOf: '2026-09-30', ledger: history('2026-09', 7) }),
+    );
+    expect(report.budgetSource).toBe('actual');
+    expect(report.headline.reference).toBe(136000);
+  });
+
+  it('leaves opening balances out of income', () => {
+    const ledger = [
+      ...history('2026-09', 6),
+      txn({ date: '2026-09-02', amount: 891514, categoryId: 'salary', startingBalance: true }),
+    ];
+    const report = buildMonthlyReport(input({ month: '2026-09', asOf: '2026-09-30', ledger }));
+    expect(report.headline.current.income).toBe(250000);
+    expect(report.trend.at(-1)?.income).toBe(250000);
+  });
+
+  it('treats the Starting Balances category as opening balances, flag or not', () => {
+    const base = input({
+      month: '2026-09',
+      asOf: '2026-09-30',
+      ledger: [
+        ...history('2026-09', 6),
+        // Entered by hand: in the category, but without Actual's flag.
+        txn({ date: '2026-09-01', amount: 440457, categoryId: 'opening' }),
+      ],
+    });
+    const budgets = new Map(
+      [...base.budgets].map(([m, b]) => [
+        m,
+        {
+          ...b,
+          groups: b.groups.map((g) =>
+            g.isIncome
+              ? {
+                  ...g,
+                  categories: [
+                    ...g.categories,
+                    {
+                      id: 'opening',
+                      name: 'Starting Balances',
+                      groupId: g.id,
+                      isIncome: true,
+                      hidden: false,
+                      budgeted: 0,
+                      activity: m === '2026-09' ? 440457 : 0,
+                      balance: 0,
+                    },
+                  ],
+                }
+              : g,
+          ),
+        },
+      ]),
+    );
+    const report = buildMonthlyReport({ ...base, budgets });
+    expect(report.headline.current.income).toBe(250000);
+    expect(report.transactions.some((t) => t.amount === 440457)).toBe(false);
+  });
+
+  it('averages only complete months, leaving out the partial month the data starts in', () => {
+    // Data starts on 10 July with one row, then two full months.
+    const ledger = [
+      txn({ date: '2026-07-10', amount: -7200, payeeName: 'Market', categoryId: 'groceries' }),
+      ...steadyMonth('2026-08'),
+      ...steadyMonth('2026-09'),
+    ];
+    const report = buildMonthlyReport(
+      input({ month: '2026-10', asOf: '2026-10-05', ledger, amounts: {} }),
+    );
+    expect(report.headline.averageMonths).toBe(2);
+    expect(report.headline.average?.spending).toBe(127299);
+    expect(report.budgetSource).toBe('average');
   });
 });

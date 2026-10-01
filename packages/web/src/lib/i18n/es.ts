@@ -416,13 +416,17 @@ export const es: Messages = {
       income: 'Ingresos',
       spent: 'Gastado',
       ofReference: (amount: string) => `de ${amount} presupuestados`,
+      ofAverage: (amount: string, months: number) =>
+        `de ${amount}, tu media de ${months === 1 ? 'el último mes' : `${months} meses`}`,
       expected: (amount: string) => `Un mes típico lleva ${amount} gastados a estas alturas`,
       vsLastMonth: 'vs el mismo día del mes pasado',
-      vsAverage: 'vs la media de 6 meses',
+      vsAverage: 'vs la media',
       savingsRate: 'Tasa de ahorro',
       projected: (amount: string) => `Rumbo a ${amount} este mes`,
-      averageReference:
-        'Actual no tiene importes presupuestados para este mes, así que cada categoría se compara con su media de 6 meses.',
+      averageReference: (months: number) =>
+        months === 0
+          ? 'Actual no tiene importes presupuestados para este mes y aún no hay un mes completo con el que comparar.'
+          : `Actual no tiene importes presupuestados para este mes, así que cada categoría se compara con su media de ${months === 1 ? 'el último mes completo' : `los últimos ${months} meses completos`}.`,
     },
     sections: {
       insights: 'Lo más destacado',
@@ -476,6 +480,11 @@ export const es: Messages = {
     lastMonth: (amount: string) => `mes pasado ${amount}`,
     count: (n: number) => (n === 1 ? '1 pago' : `${n} pagos`),
     uncategorised: 'Sin categoría',
+    groupFigures: (spent: string, reference: string) => `${spent} de ${reference} presupuestados`,
+    groupFiguresAverage: (spent: string, reference: string) => `${spent} de ${reference} de media`,
+    discrepancy: (names: string) =>
+      `Estas categorías suman distinto aquí que en Actual, así que sus cifras siguen a Actual: ${names}. Es un error, avísanos.`,
+    uncategorisedNote: 'No cuenta como ingreso ni gasto hasta que tenga categoría',
     other: 'Otros',
     total: 'Total',
     noInsights: 'Nada fuera de lo normal este mes.',
