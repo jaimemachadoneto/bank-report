@@ -68,6 +68,58 @@ export type TransferLinkOutcome =
   | { readonly status: 'linked' }
   | { readonly status: 'refused'; readonly reason: TransferLinkRefusal };
 
+/**
+ * One budget category as `getBudgetMonth` reports it. For an expense category
+ * `activity` is what Actual calls `spent` (negative for an outflow); for an
+ * income category it is what Actual calls `received`. One name, because the
+ * report treats both as the month's movement in that category.
+ */
+export interface BudgetCategory {
+  readonly id: string;
+  readonly name: string;
+  readonly groupId: string;
+  readonly isIncome: boolean;
+  readonly hidden: boolean;
+  readonly budgeted: number;
+  readonly activity: number;
+  readonly balance: number;
+}
+
+export interface BudgetGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly isIncome: boolean;
+  readonly hidden: boolean;
+  readonly categories: readonly BudgetCategory[];
+}
+
+export interface BudgetMonth {
+  /** 'YYYY-MM' */
+  readonly month: string;
+  readonly totalBudgeted: number;
+  readonly totalIncome: number;
+  readonly totalSpent: number;
+  readonly toBudget: number;
+  readonly groups: readonly BudgetGroup[];
+}
+
+/**
+ * A transaction as the budget sees it: split children rather than their
+ * parent, because a split is where the categories are, and with the account's
+ * on/off-budget flag joined in.
+ */
+export interface LedgerTransaction {
+  readonly id: string;
+  readonly account: string;
+  readonly date: string;
+  readonly amount: number;
+  readonly payeeName: string | null;
+  readonly categoryId: string | null;
+  readonly notes: string | null;
+  readonly offbudget: boolean;
+  readonly transferId: string | null;
+}
+
 export interface ImportTransaction {
   readonly date: string;
   readonly amount: number;
@@ -128,5 +180,10 @@ export interface ActualPort {
    * fields a transfer is made of.
    */
   linkTransfer(primary: TransferLeg, counterpart: TransferLeg): Promise<TransferLinkOutcome>;
+  /** Read-only, for the check-in report: the months Actual has a budget for. */
+  getBudgetMonths(): Promise<readonly string[]>;
+  getBudgetMonth(month: string): Promise<BudgetMonth>;
+  /** Every live transaction in every account, both dates inclusive. */
+  getLedger(start: string, end: string): Promise<readonly LedgerTransaction[]>;
   sync(): Promise<void>;
 }

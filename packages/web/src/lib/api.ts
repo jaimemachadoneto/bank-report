@@ -3,6 +3,7 @@ import type {
   BackupsResponse,
   ColumnMap,
   FileGrid,
+  MonthlyReport,
   PendingRestore,
   PushPreview,
   PushResult,
@@ -186,6 +187,11 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ columnMap, label }),
     }),
+
+  listReportMonths: () => request<{ months: string[]; current: string }>('/api/report/months'),
+
+  getReport: (month: string, refresh = false) =>
+    request<MonthlyReport>(`/api/report/${month}${refresh ? '?refresh=1' : ''}`),
 
   listBackups: () => request<BackupsResponse>('/api/backups'),
 

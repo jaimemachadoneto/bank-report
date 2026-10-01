@@ -54,3 +54,42 @@ export function formatBytes(bytes: number, locale: string): string {
   }
   return `${new Intl.NumberFormat(locale, { maximumFractionDigits: unit === 0 ? 0 : 1 }).format(value)} ${units[unit]}`;
 }
+
+/** Whole currency units, for headline figures where cents are noise. */
+export function formatMoney(cents: number, locale: string, currency = 'EUR'): string {
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    maximumFractionDigits: 0,
+  }).format(Math.round(cents / 100));
+}
+
+/** Axis labels: "1,2 mil €", "2K €". */
+export function formatCompact(cents: number, locale: string, currency = 'EUR'): string {
+  return new Intl.NumberFormat(locale, {
+    style: 'currency',
+    currency,
+    notation: 'compact',
+    maximumFractionDigits: 1,
+  }).format(cents / 100);
+}
+
+/** 'YYYY-MM' as "October 2026", or "Oct" when short. */
+export function formatMonth(month: string, locale: string, short = false): string {
+  const [y, m] = month.split('-').map(Number) as [number, number];
+  return new Intl.DateTimeFormat(locale, {
+    month: short ? 'short' : 'long',
+    ...(short ? {} : { year: 'numeric' }),
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(y, m - 1, 1)));
+}
+
+/** A signed change as a percentage, "+12%" / "−4%". */
+export function formatDelta(current: number, previous: number, locale: string): string | null {
+  if (previous === 0) return null;
+  return new Intl.NumberFormat(locale, {
+    style: 'percent',
+    maximumFractionDigits: 0,
+    signDisplay: 'exceptZero',
+  }).format((current - previous) / Math.abs(previous));
+}

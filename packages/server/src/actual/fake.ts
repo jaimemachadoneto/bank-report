@@ -4,9 +4,11 @@ import type {
   ActualPayee,
   ActualPort,
   ActualTransaction,
+  BudgetMonth,
   ImportOptions,
   ImportResult,
   ImportTransaction,
+  LedgerTransaction,
   TransferLeg,
   TransferLinkOutcome,
   UpdatedPreviewEntry,
@@ -20,9 +22,21 @@ function newId(prefix: string): string {
   return `${prefix}-${nextId++}`;
 }
 
+/** A transaction as a test or the seed writes it: the category rides along. */
+export type FakeTransactionInput = Partial<ActualTransaction> & {
+  readonly category?: string | null;
+};
+
 export interface FakeSeed {
   readonly accounts?: readonly Partial<ActualAccountInfo>[];
-  readonly transactions?: readonly Partial<ActualTransaction>[];
+  readonly transactions?: readonly FakeTransactionInput[];
+}
+
+interface FakeCategoryGroup {
+  readonly id: string;
+  readonly name: string;
+  readonly isIncome: boolean;
+  readonly categories: { readonly id: string; readonly name: string }[];
 }
 
 /**
@@ -46,6 +60,11 @@ export interface FakeSeed {
 export class FakeActual implements ActualPort {
   private accounts: ActualAccountInfo[] = [];
   private transactions: ActualTransaction[] = [];
+  /** Kept beside the transaction because the port's own shape has no category. */
+  private readonly categoryOf = new Map<string, string | null>();
+  private readonly groups: FakeCategoryGroup[] = [];
+  /** `${month}:${categoryId}` -> budgeted cents. */
+  private readonly budgeted = new Map<string, number>();
   syncCount = 0;
 
   constructor(seed: FakeSeed = {}) {
@@ -67,7 +86,21 @@ export class FakeActual implements ActualPort {
     return account;
   }
 
-  addTransaction(partial: Partial<ActualTransaction>): ActualTransaction {
+  addCategoryGroup(group: { id: string; name: string; isIncome?: boolean }): void {
+    this.groups.push({ ...group, isIncome: group.isIncome ?? false, categories: [] });
+  }
+
+  addCategory(groupId: string, category: { id: string; name: string }): void {
+    const group = this.groups.find((g) => g.id === groupId);
+    if (!group) throw new Error(`no category group ${groupId}`);
+    group.categories.push(category);
+  }
+
+  setBudgetAmount(month: string, categoryId: string, cents: number): void {
+    this.budgeted.set(`${month}:${categoryId}`, cents);
+  }
+
+  addTransaction(partial: FakeTransactionInput): ActualTransaction {
     const txn: ActualTransaction = {
       id: partial.id ?? newId('txn'),
       account: partial.account ?? this.accounts[0]?.id ?? 'acct-0',
@@ -84,6 +117,7 @@ export class FakeActual implements ActualPort {
       transferId: partial.transferId ?? null,
     };
     this.transactions.push(txn);
+    this.categoryOf.set(txn.id, partial.category ?? null);
     return txn;
   }
 
@@ -328,6 +362,82 @@ export class FakeActual implements ActualPort {
     if (index >= 0) {
       this.transactions[index] = { ...this.transactions[index]!, tombstone: true };
     }
+  }
+
+  async getBudgetMonths(): Promise<readonly string[]> {
+    const months = new Set<string>();
+    for (const key of this.budgeted.keys()) months.add(key.slice(0, 7));
+    for (const t of this.live()) months.add(t.date.slice(0, 7));
+    return [...months].sort();
+  }
+
+  /**
+   * Actual's spreadsheet reduced to what the report reads: activity is the sum
+   * of the month's on-budget transactions in the category, and balance ignores
+   * carryover, which nothing here models.
+   */
+  async getBudgetMonth(month: string): Promise<BudgetMonth> {
+    const ledger = await this.getLedger(`${month}-01`, `${month}-31`);
+    const activity = new Map<string, number>();
+    for (const t of ledger) {
+      if (t.offbudget || t.categoryId === null) continue;
+      activity.set(t.categoryId, (activity.get(t.categoryId) ?? 0) + t.amount);
+    }
+
+    const groups = this.groups.map((g) => ({
+      id: g.id,
+      name: g.name,
+      isIncome: g.isIncome,
+      hidden: false,
+      categories: g.categories.map((c) => {
+        const budgeted = g.isIncome ? 0 : (this.budgeted.get(`${month}:${c.id}`) ?? 0);
+        const moved = activity.get(c.id) ?? 0;
+        return {
+          id: c.id,
+          name: c.name,
+          groupId: g.id,
+          isIncome: g.isIncome,
+          hidden: false,
+          budgeted,
+          activity: moved,
+          balance: budgeted + moved,
+        };
+      }),
+    }));
+
+    const sum = (income: boolean, pick: (c: { budgeted: number; activity: number }) => number) =>
+      groups
+        .filter((g) => g.isIncome === income)
+        .flatMap((g) => g.categories)
+        .reduce((total, c) => total + pick(c), 0);
+
+    const totalIncome = sum(true, (c) => c.activity);
+    const totalBudgeted = sum(false, (c) => c.budgeted);
+    return {
+      month,
+      totalBudgeted,
+      totalIncome,
+      totalSpent: sum(false, (c) => c.activity),
+      toBudget: totalIncome - totalBudgeted,
+      groups,
+    };
+  }
+
+  async getLedger(start: string, end: string): Promise<readonly LedgerTransaction[]> {
+    const offbudget = new Set(this.accounts.filter((a) => a.offbudget).map((a) => a.id));
+    return this.live()
+      .filter((t) => t.date >= start && t.date <= end)
+      .map((t) => ({
+        id: t.id,
+        account: t.account,
+        date: t.date,
+        amount: t.amount,
+        payeeName: t.payeeName,
+        categoryId: this.categoryOf.get(t.id) ?? null,
+        notes: t.notes,
+        offbudget: offbudget.has(t.account),
+        transferId: t.transferId,
+      }));
   }
 
   async sync(): Promise<void> {

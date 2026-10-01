@@ -8,6 +8,7 @@ import { DropZone } from './components/DropZone.js';
 import { LanguagePicker } from './components/LanguagePicker.js';
 import { LayoutPicker } from './components/LayoutPicker.js';
 import { LoginScreen } from './components/LoginScreen.js';
+import { ReportScreen } from './components/report/ReportScreen.js';
 import { NeedsAccountPanel } from './components/NeedsAccountPanel.js';
 import { PushPanel } from './components/PushPanel.js';
 import { StatementRow } from './components/StatementRow.js';
@@ -29,7 +30,8 @@ import { useI18n } from './lib/i18n/index.js';
 import { uploadFeedback } from './lib/upload.js';
 import { canPush, canVerify, needsAttention, statusView } from './lib/status.js';
 
-type View = { name: 'inbox' } | { name: 'file'; id: number } | { name: 'backups' };
+type View =
+  { name: 'inbox' } | { name: 'file'; id: number } | { name: 'backups' } | { name: 'report' };
 
 export function App() {
   const [view, setView] = useState<View>({ name: 'inbox' });
@@ -110,7 +112,9 @@ export function App() {
       <DropOverlay visible={dragging} />
 
       <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-sm">
-        <div className="mx-auto flex h-12 max-w-3xl items-center gap-3 px-4 sm:px-6">
+        <div
+          className={`mx-auto flex h-12 items-center gap-3 px-4 sm:px-6 ${view.name === 'report' ? 'max-w-6xl' : 'max-w-3xl'}`}
+        >
           {view.name === 'inbox' ? (
             <span className="text-sm font-semibold tracking-tight">{t.app.name}</span>
           ) : (
@@ -120,6 +124,11 @@ export function App() {
           )}
 
           <div className="ml-auto flex items-center gap-1">
+            {view.name !== 'report' && (
+              <Button variant="ghost" size="sm" onClick={() => setView({ name: 'report' })}>
+                {t.report.open}
+              </Button>
+            )}
             {view.name !== 'backups' && (
               <Button variant="ghost" size="sm" onClick={() => setView({ name: 'backups' })}>
                 {t.backups.open}
@@ -141,9 +150,21 @@ export function App() {
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-4 pb-24 pt-8 sm:px-6">
+      <main
+        className={`mx-auto px-4 pb-24 pt-8 sm:px-6 ${view.name === 'report' ? 'max-w-6xl' : 'max-w-3xl'}`}
+      >
         <AnimatePresence mode="wait">
-          {view.name === 'backups' ? (
+          {view.name === 'report' ? (
+            <motion.div
+              key="report"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.15 }}
+            >
+              <ReportScreen onOpenInbox={() => setView({ name: 'inbox' })} />
+            </motion.div>
+          ) : view.name === 'backups' ? (
             <motion.div
               key="backups"
               initial={{ opacity: 0 }}

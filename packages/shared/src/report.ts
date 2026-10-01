@@ -1,0 +1,181 @@
+/**
+ * The check-in report: the month from the 1st to the day of the check-in,
+ * computed by `domain/report.ts` from what Actual holds. Every amount is cents.
+ * Spending is positive here (money out), unlike Actual's signed amounts,
+ * because every chart and sentence about it reads that way.
+ */
+
+export type CategoryStatus =
+  /** Past its reference amount. */
+  | 'over'
+  /** At 90% or more of it. */
+  | 'near'
+  /** Under the reference, but spending faster than a typical month by now. */
+  | 'ahead'
+  | 'ok'
+  /** Money went out with nothing budgeted. */
+  | 'unbudgeted'
+  /** Nothing budgeted and nothing spent. */
+  | 'idle';
+
+/** Where the reference line comes from. 'average' when Actual has no budget amounts. */
+export type BudgetSource = 'actual' | 'average';
+
+export interface MonthTotals {
+  /** 'YYYY-MM' */
+  readonly month: string;
+  readonly income: number;
+  readonly spending: number;
+  readonly net: number;
+  /** net / income; null with no income. */
+  readonly savingsRate: number | null;
+  /** True for the report's own month while it is still running. */
+  readonly partial: boolean;
+}
+
+export interface ReportGroup {
+  readonly id: string;
+  readonly name: string;
+  /** Stable categorical colour slot, by group id, so a group keeps its colour across months. */
+  readonly colorSlot: number;
+  readonly reference: number;
+  readonly spent: number;
+}
+
+export interface ReportCategory {
+  readonly id: string;
+  readonly name: string;
+  readonly groupId: string;
+  /** Budgeted in Actual, or the 6-month average when `budgetSource` is 'average'. */
+  readonly reference: number;
+  readonly spent: number;
+  readonly remaining: number;
+  /** What a typical month has spent in this category by this day, scaled to the reference. */
+  readonly expectedByNow: number;
+  readonly average6: number | null;
+  /** The last 12 months ending with this one, oldest first. This month is to date. */
+  readonly series: readonly number[];
+  readonly status: CategoryStatus;
+}
+
+export interface PacePoint {
+  readonly day: number;
+  /** Cumulative spending; null for days after the check-in. */
+  readonly actual: number | null;
+  /** Where an average month stands by this day. */
+  readonly typical: number;
+  /** The reference total spread by the same typical curve. */
+  readonly budget: number;
+}
+
+export interface ReportTransaction {
+  readonly id: string;
+  readonly date: string;
+  /** Actual's signed amount. */
+  readonly amount: number;
+  readonly payee: string | null;
+  readonly categoryId: string | null;
+  readonly accountId: string;
+  readonly kind: 'income' | 'spending';
+  /** Not present at the previous check-in this month. */
+  readonly isNew: boolean;
+}
+
+export interface ReportMerchant {
+  readonly payee: string;
+  readonly total: number;
+  readonly count: number;
+  /** The same days of last month. */
+  readonly previous: number;
+}
+
+export type RecurringStatus = 'charged' | 'price_changed' | 'upcoming' | 'missing' | 'new';
+
+export interface ReportRecurring {
+  readonly payee: string;
+  /** The median monthly amount over the months it was seen. */
+  readonly typical: number;
+  /** This month's amount so far; 0 if not charged yet. */
+  readonly current: number;
+  readonly usualDay: number;
+  readonly status: RecurringStatus;
+}
+
+export interface ReportAccount {
+  readonly id: string;
+  readonly name: string;
+  readonly offbudget: boolean;
+  /** Balance at the end of the previous month. */
+  readonly start: number;
+  /** Balance on the check-in day. */
+  readonly end: number;
+  /** The latest transaction Actual holds for it, at or before the check-in. */
+  readonly latestDate: string | null;
+  readonly daysBehind: number | null;
+}
+
+export type InsightSeverity = 'critical' | 'warning' | 'info' | 'good';
+
+export type InsightKind =
+  | 'category_over'
+  | 'category_near'
+  | 'category_above_average'
+  | 'spending_above_average'
+  | 'recurring_new'
+  | 'recurring_price_changed'
+  | 'recurring_missing'
+  | 'large_transaction'
+  | 'income_down'
+  | 'uncategorised'
+  | 'best_savings_rate'
+  | 'under_budget';
+
+export interface InsightRef {
+  readonly type: 'category' | 'payee' | 'transaction' | 'month';
+  readonly id: string;
+}
+
+export interface ReportInsight {
+  /** Stable across check-ins: `kind:refId`. What "new since last check-in" compares. */
+  readonly key: string;
+  readonly kind: InsightKind;
+  readonly severity: InsightSeverity;
+  /** Interpolated into the translated sentence. Amounts are cents. */
+  readonly params: Readonly<Record<string, string | number>>;
+  readonly ref: InsightRef | null;
+  readonly isNew: boolean;
+}
+
+export interface MonthlyReport {
+  readonly month: string;
+  readonly asOf: string;
+  readonly day: number;
+  readonly daysInMonth: number;
+  /** The check-in is on or after the month's last day. */
+  readonly closed: boolean;
+  readonly budgetSource: BudgetSource;
+  readonly headline: {
+    readonly current: MonthTotals;
+    /** Last month up to the same day. */
+    readonly lastMonthSameDay: MonthTotals;
+    /** The average of the previous 6 months, whole months. */
+    readonly average: MonthTotals | null;
+    readonly reference: number;
+    readonly expectedByNow: number;
+    readonly projectedSpending: number;
+  };
+  readonly groups: readonly ReportGroup[];
+  readonly categories: readonly ReportCategory[];
+  readonly uncategorised: { readonly count: number; readonly amount: number };
+  readonly pace: readonly PacePoint[];
+  /** 12 months ending with this one, oldest first. */
+  readonly trend: readonly MonthTotals[];
+  readonly merchants: readonly ReportMerchant[];
+  readonly recurring: readonly ReportRecurring[];
+  readonly largest: readonly ReportTransaction[];
+  readonly transactions: readonly ReportTransaction[];
+  readonly accounts: readonly ReportAccount[];
+  /** Total across every account at each month end (this month: the check-in day). */
+  readonly netWorth: readonly { readonly month: string; readonly total: number }[];
+  readonly insights: readonly ReportInsight[];
+}

@@ -1,3 +1,4 @@
+import { num, str, type InsightFormat, type InsightParams } from './insight-params.js';
 import type { Messages } from './en.js';
 
 export const pt: Messages = {
@@ -386,5 +387,128 @@ export const pt: Messages = {
     fileReadyAmbiguous: (n: number) =>
       `${n === 1 ? 'Resta 1 linha duvidosa' : `Restam ${n} linhas duvidosas`} que não serão enviadas até as reveres.`,
     fileReadyNoAmbiguous: 'Não há nenhuma linha duvidosa.',
+  },
+
+  report: {
+    open: 'Balanço',
+    title: 'Balanço',
+    dayOf: (day: number, total: number) => `Dia ${day} de ${total}`,
+    closed: 'Mês fechado',
+    previous: 'Mês anterior',
+    next: 'Mês seguinte',
+    refresh: 'Atualizar',
+    refreshed: 'Em dia com o Actual',
+    loadFailed: 'Não foi possível gerar o relatório.',
+    dataReady: {
+      title: 'Os dados estão em dia?',
+      allCurrent: 'Todas as contas estão em dia',
+      upTo: (date: string) => `até ${date}`,
+      noData: 'sem movimentos',
+      behind: (days: number) => `${days} dias de atraso`,
+      uncategorised: (count: number) => `${count} sem categoria`,
+      addStatements: 'Adicionar extratos',
+    },
+    hero: {
+      saved: 'Poupado até hoje',
+      savedClosed: 'Poupado este mês',
+      income: 'Rendimentos',
+      spent: 'Gasto',
+      ofReference: (amount: string) => `de ${amount} orçamentados`,
+      expected: (amount: string) => `Um mês típico já gastou ${amount} até hoje`,
+      vsLastMonth: 'vs o mesmo dia do mês passado',
+      vsAverage: 'vs a média de 6 meses',
+      savingsRate: 'Taxa de poupança',
+      projected: (amount: string) => `A caminho de ${amount} este mês`,
+      averageReference:
+        'O Actual não tem valores orçamentados para este mês, por isso cada categoria é comparada com a sua média de 6 meses.',
+    },
+    sections: {
+      insights: 'O que se destaca',
+      budget: 'Orçamento vs real',
+      whereItWent: 'Para onde foi',
+      pace: 'Ritmo de gasto',
+      trend: 'Últimos 12 meses',
+      saved: 'Poupança de cada mês',
+      merchants: 'Principais comerciantes',
+      recurring: 'Cobranças recorrentes',
+      largest: 'Maiores despesas',
+      accounts: 'Contas e património',
+    },
+    pace: {
+      actual: 'Este mês',
+      typical: 'Mês típico',
+      budget: 'Orçamento',
+      projection: 'Projeção',
+      day: (day: number) => `Dia ${day}`,
+    },
+    trend: { income: 'Rendimentos', spending: 'Despesas', saved: 'Poupado' },
+    status: {
+      over: 'Acima',
+      near: 'Quase esgotado',
+      ahead: 'Gasto rápido',
+      ok: 'Dentro do previsto',
+      unbudgeted: 'Sem orçamento',
+      idle: 'Sem gastos',
+    },
+    recurring: {
+      charged: 'Cobrado',
+      price_changed: 'Preço alterado',
+      upcoming: 'Por cobrar',
+      missing: 'Ainda não cobrado',
+      new: 'Novo',
+      usualDay: (day: number) => `normalmente no dia ${day}`,
+    },
+    table: {
+      show: 'Tabela',
+      hide: 'Gráfico',
+      day: 'Dia',
+      category: 'Categoria',
+      month: 'Mês',
+      spent: 'Gasto',
+      reference: 'Orçamento',
+      remaining: 'Resta',
+      share: 'Parte',
+    },
+    left: (amount: string) => `restam ${amount}`,
+    over: (amount: string) => `${amount} acima`,
+    lastMonth: (amount: string) => `mês passado ${amount}`,
+    count: (n: number) => (n === 1 ? '1 pagamento' : `${n} pagamentos`),
+    uncategorised: 'Sem categoria',
+    other: 'Outros',
+    total: 'Total',
+    noInsights: 'Nada fora do normal este mês.',
+    noSpending: 'Ainda não há gastos este mês.',
+    netWorth: 'Património',
+    offBudget: 'fora do orçamento',
+    showMore: 'Ver vistas de 12 meses',
+    showLess: 'Esconder vistas de 12 meses',
+    insight: {
+      category_over: (p: InsightParams, f: InsightFormat) =>
+        `${str(p.category)} está ${f.money(num(p.over))} acima do orçamento (${f.money(num(p.spent))} de ${f.money(num(p.reference))}).`,
+      category_near: (p: InsightParams) =>
+        `${str(p.category)} já usou ${num(p.share)}% do orçamento e faltam ${num(p.daysLeft)} dias.`,
+      category_above_average: (p: InsightParams, f: InsightFormat) =>
+        `${str(p.category)} está ${num(p.share)}% acima do habitual a esta altura (${f.money(num(p.spent))} vs ${f.money(num(p.average))}).`,
+      spending_above_average: (p: InsightParams, f: InsightFormat) =>
+        num(p.closed) === 1
+          ? `As despesas deste mês, ${f.money(num(p.projected))}, ficaram acima da média de ${f.money(num(p.average))}.`
+          : `A este ritmo o mês fecha perto de ${f.money(num(p.projected))}, acima da média de ${f.money(num(p.average))}.`,
+      recurring_new: (p: InsightParams, f: InsightFormat) =>
+        `Nova cobrança recorrente: ${str(p.payee)}, ${f.money(num(p.amount))} por mês.`,
+      recurring_price_changed: (p: InsightParams, f: InsightFormat) =>
+        `${str(p.payee)} passou de ${f.money(num(p.from))} para ${f.money(num(p.to))}.`,
+      recurring_missing: (p: InsightParams, f: InsightFormat) =>
+        `${str(p.payee)} (${f.money(num(p.amount))}) costuma cobrar por volta do dia ${num(p.usualDay)} e ainda não cobrou.`,
+      large_transaction: (p: InsightParams, f: InsightFormat) =>
+        `${f.money(num(p.amount))} em ${str(p.payee)} a ${f.date(str(p.date))}: cerca de ${num(p.multiple)}× uma despesa típica de ${str(p.category) || 'essa categoria'}.`,
+      income_down: (p: InsightParams, f: InsightFormat) =>
+        `Os rendimentos ficaram ${num(p.share)}% abaixo da média (${f.money(num(p.income))} vs ${f.money(num(p.average))}).`,
+      uncategorised: (p: InsightParams, f: InsightFormat) =>
+        `${num(p.count)} movimentos (${f.money(num(p.amount))}) ainda não têm categoria. Classifiquem-nos no Actual para os totais ficarem completos.`,
+      best_savings_rate: (p: InsightParams) =>
+        `A melhor taxa de poupança em ${num(p.months)} meses: ${num(p.share)}%.`,
+      under_budget: (p: InsightParams, f: InsightFormat) =>
+        `Fecharam o mês ${f.money(num(p.saved))} abaixo do orçamento.`,
+    },
   },
 };

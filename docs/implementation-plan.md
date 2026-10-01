@@ -929,6 +929,8 @@ Each ends green on `fmt` → `lint` → `check` → `build`, and each is indepen
 | **M7**    | ✅ **Container + deploy contract.** Dockerfile, `pnpm deploy` prune, GH Actions → GHCR, `docs/deploy.md`, `deploy/`, then hand the image tag to your GitOps repo                                                                                                                                                                      | registry    |
 | ✅ **M8** | **Polish + operability.** Reduced-motion pass, mobile sheets, skeletons, error toasts, a backup job (`VACUUM INTO` + tar of the Actual cache), blob retention, correlation-id logging, distroless image — and, falling out of retention, the layout escape hatch that closes open question 12                                         | none        |
 
+| **M9** | **Monthly review.** A read-only report over the Actual budget for a money check-in between two people every ten days (three per budget month): headline, budget vs actual, spending pace, 12-month trends, merchants and subscriptions, rule-based insights, net worth, and stored review notes. See "Monthly review (M9)" | none |
+
 **M8's operability half landed first**, because none of it needs a UI review round-trip.
 
 _Correlation ids._ Fastify's own request id, relabelled `correlationId`, taken from an inbound
@@ -1056,6 +1058,235 @@ parser, the whole matching engine, the entire UI — is buildable and fully test
 produce a single secret, and the credential-dependent phases are thin adapters behind interfaces
 whose behaviour is already pinned by tests. With M6 dropped, **Actual is the only third party this
 app talks to at all**, and `ACTUAL_PASSWORD` the only third-party credential it holds.
+
+---
+
+## Monthly review (M9)
+
+**Status: planned, not started.**
+
+### Why it belongs in this app
+
+Every ten days the user and their wife sit down to go through the household money: where it
+went, how it compares with the budget and with previous months, what changed, and what they
+agree to do next.
+
+**The cadence is a check-in roughly every ten days, and each one covers the month from the
+1st.** These are the user's answers (2026-10-01):
+
+- **The data is brought up to date before each check-in.** Statements are dropped and pushed,
+  and categories are fixed in Actual. So the report is computed on demand from Actual as it
+  stands, never from a snapshot. It also shows **how fresh each account's data is**, because
+  one account left behind would quietly understate the month.
+- **A check-in shows everything from the beginning of the month**, not only the days since the
+  last one. Actual budgets by calendar month, so the month stays the unit and a check-in is the
+  month to date as of the day it is held. Check-ins are not tied to fixed dates.
+
+A check-in therefore shows:
+
+- the month to date, against a budget **prorated** to that day (by day count, with known fixed
+  bills on their actual dates; see Pace)
+- where the month is heading
+- a **"new" badge** on whatever appeared since the previous check-in that month: transactions,
+  insights and categories that changed status. It is a marker inside the month-to-date view,
+  not a separate period.
+
+A check-in held after the month has ended, or on its last days, is the month's close and adds
+the full comparison against previous months. Every transaction already ends up in Actual, either pushed by this app or
+entered by hand (open question 4), so Actual is the ledger and **the report reads Actual and
+never writes to it**. Categorising stays in Actual, where it already happens. The only new
+state this app keeps is the couple's own notes and decisions for each month.
+
+The report ships with this app and needs no new deployment: the same image, the same CI → GHCR
+→ home-ops bump, the same password and session, no new environment variables and no new secret.
+The single migration it adds runs forward-only at boot, like every other migration.
+
+### Server
+
+**Extend `ActualPort` with read-only calls**. The port only ever needed accounts, payees and
+per-account transactions; a report needs categories and budget amounts too:
+
+- `getBudgetMonth(month)` → a normalized `{ month, income, budgeted, spent, toBudget, groups[] }`,
+  where each group carries `{ id, name, isIncome, hidden, categories[] }` and each category
+  carries `{ id, name, budgeted, spent, balance, carryover }`. Wraps `api.getBudgetMonth`.
+- `getBudgetTransactions(start, end)` → transactions across **all** accounts, with `category`,
+  `payee.name`, the account's `offbudget` flag and `transferId`. Unlike the matcher, this
+  **includes split children and excludes split parents**, because a split is where category
+  totals live. One AQL query, not one call per account.
+
+> **Verify before coding** (to add to Verified facts): `getBudgetMonth`'s exact return shape in
+> `@actual-app/api` 26.9.0, and that AQL accepts `category`, `payee.name` and `account.offbudget`
+> joins on `transactions`. This plan writes them from memory of upstream, which is exactly what
+> this document refuses to rely on for the reconcile path. `node_modules` was not installed when
+> this was written, so nothing has been checked yet.
+
+`FakeActual` implements both calls, and `demo-seed.ts` grows category groups, monthly budget
+amounts and about 14 months of **generated** transactions: a seeded PRNG over a fixed merchant
+list with recurring bills, a salary and a few spikes. That keeps the property that every phase
+is buildable and testable with no credentials, and it gives the screen something realistic to
+draw in `run`. All generated names stay generic, so the PII gate never sees anything real.
+
+**`domain/report.ts` is pure**, like `domain/matcher.ts`:
+`buildMonthlyReport(month, budget, transactions, history) → MonthlyReport`. It works in integer
+cents throughout (`shared/money.ts`) and computes:
+
+| Block          | What it holds                                                                                                                                                                                                                                                        |
+| -------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Headline       | income, spending, net saved and savings rate, each with a delta against last month and against the trailing 6-month average                                                                                                                                          |
+| Categories     | per category and group: budgeted, spent, remaining, % used, a status (`under` / `near` ≥ 90% / `over`), its 6-month average, and a 12-month series for a sparkline                                                                                                   |
+| Pace           | cumulative spending by day for this month against the average month's curve, which carries recurring bills on the days they usually land, so paying rent on the 1st does not read as overspending on the 1st; a projected month-end while the month is still running |
+| New since last | the ids of transactions and insights that were not present at the previous check-in this month, which the UI marks "new". Insights are compared by `kind` and `ref`                                                                                                  |
+| Freshness      | per on-budget account, the date of its latest transaction and of the last statement pushed into it (`source_files` already records the statement period); `stale` when that is more than 3 days before the check-in date                                             |
+| Trend          | 12 months of income, spending and net saved                                                                                                                                                                                                                          |
+| Merchants      | the top payees by total, with count and delta against last month                                                                                                                                                                                                     |
+| Recurring      | payees seen at a similar amount (±10%) in at least 3 of the last 4 months, flagged `new`, `price_changed` or `missing` this month. This is what catches subscriptions                                                                                                |
+| Largest        | the 10 largest single outflows                                                                                                                                                                                                                                       |
+| Net worth      | every account's balance at the start and end of the month, plus a 12-month total, off-budget accounts included                                                                                                                                                       |
+| Insights       | a ranked list of `{ kind, severity, params, ref }`, described below                                                                                                                                                                                                  |
+
+Accounting rules, stated up front because each one changes the totals: **transfers between own
+accounts are neither income nor spending**. **Off-budget accounts count only toward net worth.**
+**Uncategorised spending is its own visible bucket**, with a count, rather than being dropped.
+Refunds net against their category. Months are calendar months, matching Actual's budget
+months.
+
+**Insights are rules, not a language model.** Each rule is a small pure function, tested on its
+own, and it emits a translation key with parameters, so the sentence comes out in English,
+Spanish or Portuguese. The first set:
+
+- a category went over its budget, or reached 90% of it with days still left
+- a category is more than 30% above its own 6-month average
+- spending is on pace to finish above the average month
+- a new recurring charge appeared, or an existing one changed price
+- a merchant seen for the first time took more than a set amount
+- a single transaction is more than 3× its category's median
+- income is down against the average
+- there are N uncategorised transactions worth X, to sort out in Actual first
+- positive ones too: the savings rate is the best in 12 months, a category is under budget for
+  the third month running
+
+Keeping a model out of this is deliberate. Actual is the only third party this app talks to
+(see "OneDrive, and why it is not here"), and sending a household's full spending to an LLM API
+would undo that for the sake of phrasing that templates already do well.
+
+**Endpoints**, with zod DTOs in `shared/dto.ts`:
+
+- `GET /api/report/months` lists the months that have data.
+- `GET /api/report/:month?asOf=YYYY-MM-DD` (`YYYY-MM`) returns the month from the 1st to `asOf`.
+  `asOf` defaults to today for the current month and to the last day for a past month. It is
+  computed on demand, because the data has just been refreshed. `?refresh=1` runs `sync()`
+  first, and the screen calls it on open.
+- `GET /api/report/:month/checkins` lists that month's check-ins.
+- `POST /api/report/:month/checkins` starts one. It records the date, and the transaction and
+  insight ids it saw, which is what the next check-in's "new" badges are compared against.
+- `PUT /api/checkins/:id` saves its notes and decisions and marks it reviewed.
+
+**One migration**: `checkins(id INTEGER PRIMARY KEY, month TEXT NOT NULL, held_on TEXT NOT NULL,
+notes TEXT NOT NULL, decisions TEXT NOT NULL /* JSON [{id,text,done}] */,
+seen TEXT NOT NULL /* JSON {transactions:[...], insights:[...]} */, reviewed_at TEXT) STRICT`.
+The `seen` lists are ids and insight keys only, never amounts or payees: the figures always come
+from Actual. It lives in
+`app.db`, so the existing backup and restore cover it with no extra work.
+
+### Front end
+
+A new `View` variant, `{ name: 'report'; month: string }`, is reached from a header entry next
+to Backups. It opens on the current month as of today. Prev/next and the arrow keys switch
+month, and a strip under the title shows that month's check-ins as dots on a 1–31 timeline,
+each marked reviewed or not. The screen runs top to bottom **in the order the conversation
+goes**:
+
+0. **Is the data ready?** A slim strip lists each account and how far its data goes
+   (`Checking · up to 9 Oct ✓`, `Card · up to 2 Oct ⚠`), plus the count of uncategorised
+   transactions. Stale entries link to the inbox. The strip stays visible but collapses to one
+   line when everything is current.
+1. **Hero.** "October, day 11 of 31"; net saved so far as the large figure with a count-up on
+   load; spending against the prorated budget as a progress bar with a day marker; and delta
+   chips against the same day last month and against the average. Then _Start check-in_ or
+   "Reviewed together on 11 Oct".
+2. **Insights.** Four to six cards ranked by severity, each with an icon and a label (status is
+   never shown by colour alone). Tapping one scrolls to the chart it refers to and highlights it.
+3. **Budget vs actual.** Horizontal bars per category, grouped as in Actual, with a tick for the
+   budget and the overspend drawn past it in the status colour. Expanding a row shows its
+   12-month sparkline and its transactions for the month.
+4. **Where it went.** A donut by group that drills into categories, with the total in the centre.
+5. **Spending pace.** A cumulative area for this month against a dashed average-month line,
+   with a crosshair tooltip and a dashed projection while the month is still running.
+6. **12-month trend.** Income and spending as paired bars, and net saved as a separate small
+   chart rather than a second axis.
+7. **Merchants and subscriptions.** The top-payee list with deltas, and the recurring list with
+   `new` / `price changed` / `missing` badges.
+8. **Accounts and net worth.** A 12-month area plus each account's change over the month.
+9. **Our notes.** The previous check-in's decisions, shown first with done toggles so they get
+   checked off; this check-in's notes and new decisions; and _Mark as reviewed_. Unfinished
+   decisions carry over to the next check-in, across month boundaries too.
+
+Items marked "new" since the previous check-in carry a small badge in every block, and a
+"Show only new" toggle filters to them. Blocks 6–8 (the 12-month views) start collapsed until
+the last week of the month, when the check-in is effectively the month's close. A ten-day
+check-in should take minutes, not an evening.
+
+**Charts are hand-rolled SVG** in `web/src/components/report/charts.tsx` (`PaceChart`,
+`TrendChart`, `SavedBars`, `Donut`, `NetWorthChart`, `Sparkline`, `Ring`, `BudgetTrack`), with the
+scales and path builders in `web/src/lib/chart.ts`. That is a screenful of arithmetic, so no new
+dependency and no charting framework fighting the theme or the animations. The series colours are
+an `@theme static` block, because Tailwind drops theme values that no class uses, and these are only
+reached through `var()` in inline styles. Every chart gets:
+
+- `motion` enter animations: bars grow from the baseline, lines draw in, numbers count up, and
+  the row stagger stays capped as in the front-end section. The existing
+  `MotionConfig reducedMotion="user"` turns them off for anyone who has asked for that.
+- a hover or tap tooltip
+- a "Show as table" toggle, so no figure exists only as a shape
+
+**Colour.** The app's neutral palette stays as it is, and the charts bring the colour.
+Category groups use a validated 8-slot categorical palette, assigned by group id in a fixed
+order so a group keeps its colour from month to month; groups past the seventh fold into
+"Other". Status colours appear only for near or over budget, always with an icon. Both themes
+are tuned separately: the dark steps are chosen for the dark surface, not inverted.
+
+**Mobile.** On a phone the screen is one column, and every chart is full width with its labels
+moved below it rather than squeezed in. The month switcher is sticky with
+`env(safe-area-inset-top)`.
+
+**i18n.** All strings go into `en`, `es` and `pt`. Month names and currency go through `Intl`
+and `shared/money.ts`.
+
+**Print.** A print stylesheet turns the report into a clean A4 record of the month. It uses the
+browser's own print, not a PDF library.
+
+### Delivery, in slices that each end green
+
+| Slice   | Lands                                                                                                                    |
+| ------- | ------------------------------------------------------------------------------------------------------------------------ |
+| **M9a** | Verify the Actual API shape; extend the port, the fake and the seed; `domain/report.ts` with tests; the endpoints; no UI |
+| **M9b** | The screen: hero, budget vs actual, where it went, pace, trend, plus the chart kit with its animations and table views   |
+| **M9c** | Insights, merchants and subscriptions, net worth                                                                         |
+| **M9d** | Check-in notes and decision carry-over (the migration), print stylesheet, mobile pass                                    |
+
+Testing follows the rest of this document. `domain/report.ts` and each insight rule fall under
+the existing 90% gate on `domain/`, against hand-built fixtures and fixed dates, never `now()`.
+One `app.inject()` test drives the endpoint over the demo budget. The `ACTUAL_E2E` contract test
+gains a **read-only** check that `getBudgetMonth` and the category join still have the shape the
+fake assumes.
+
+### Open questions for M9
+
+14. **Is Actual's budget filled in every month**, or are categories used without budget amounts?
+    If amounts are missing, budget vs actual falls back to each category's 6-month average as the
+    reference line, and the screen says so.
+15. **Are any accounts personal rather than joint?** If they are, mapping each account to a
+    person would add "who paid what" and a settle-up line. The recommendation is to leave this out
+    of v1 unless there are separate accounts.
+16. **One login or two?** The app has a single password today, and both people would share it.
+    The recommendation is to keep it that way, since the review is done together.
+17. ~~**Fixed periods, or since the last check-in?**~~ **Answered (2026-10-01): everything from
+    the beginning of the month**, as of the day of the check-in, and the data is refreshed right
+    before each one. Check-ins are not tied to fixed dates.
+18. **A reminder?** A calendar event every ten days, linking to the report, would keep the habit
+    going. It lives outside the app, so it is optional.
+19. **Thresholds.** Are the defaults above (90% near budget, 30% above average, 3× median)
+    right, or should they be tunable in Settings like the matcher's?
 
 ---
 

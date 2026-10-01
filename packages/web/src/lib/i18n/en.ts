@@ -1,3 +1,4 @@
+import { num, str, type InsightFormat, type InsightParams } from './insight-params.js';
 /**
  * English is the source of truth: `Messages` is derived from this object, so a
  * missing or mistyped key in another language is a compile error.
@@ -390,6 +391,129 @@ export const en = {
     fileReadyAmbiguous: (n: number) =>
       `${n} doubtful ${n === 1 ? 'row remains' : 'rows remain'} and will not be sent until you review them.`,
     fileReadyNoAmbiguous: 'There are no doubtful rows.',
+  },
+
+  report: {
+    open: 'Check-in',
+    title: 'Check-in',
+    dayOf: (day: number, total: number) => `Day ${day} of ${total}`,
+    closed: 'Month closed',
+    previous: 'Previous month',
+    next: 'Next month',
+    refresh: 'Refresh',
+    refreshed: 'Up to date with Actual',
+    loadFailed: 'The report could not be built.',
+    dataReady: {
+      title: 'Is the data ready?',
+      allCurrent: 'Every account is up to date',
+      upTo: (date: string) => `up to ${date}`,
+      noData: 'no transactions',
+      behind: (days: number) => `${days} days behind`,
+      uncategorised: (count: number) => `${count} uncategorised`,
+      addStatements: 'Add statements',
+    },
+    hero: {
+      saved: 'Saved so far',
+      savedClosed: 'Saved this month',
+      income: 'Income',
+      spent: 'Spent',
+      ofReference: (amount: string) => `of ${amount} budgeted`,
+      expected: (amount: string) => `A typical month has spent ${amount} by today`,
+      vsLastMonth: 'vs same day last month',
+      vsAverage: 'vs 6-month average',
+      savingsRate: 'Savings rate',
+      projected: (amount: string) => `Heading for ${amount} this month`,
+      averageReference:
+        'Actual has no budget amounts for this month, so each category is compared with its own 6-month average.',
+    },
+    sections: {
+      insights: 'What stands out',
+      budget: 'Budget vs actual',
+      whereItWent: 'Where it went',
+      pace: 'Spending pace',
+      trend: 'Last 12 months',
+      saved: 'Saved each month',
+      merchants: 'Top merchants',
+      recurring: 'Recurring charges',
+      largest: 'Largest expenses',
+      accounts: 'Accounts & net worth',
+    },
+    pace: {
+      actual: 'This month',
+      typical: 'Typical month',
+      budget: 'Budget',
+      projection: 'Projection',
+      day: (day: number) => `Day ${day}`,
+    },
+    trend: { income: 'Income', spending: 'Spending', saved: 'Saved' },
+    status: {
+      over: 'Over budget',
+      near: 'Nearly used',
+      ahead: 'Spending fast',
+      ok: 'On track',
+      unbudgeted: 'Not budgeted',
+      idle: 'No spending',
+    },
+    recurring: {
+      charged: 'Charged',
+      price_changed: 'Price changed',
+      upcoming: 'Due',
+      missing: 'Not charged yet',
+      new: 'New',
+      usualDay: (day: number) => `usually day ${day}`,
+    },
+    table: {
+      show: 'Table',
+      hide: 'Chart',
+      day: 'Day',
+      category: 'Category',
+      month: 'Month',
+      spent: 'Spent',
+      reference: 'Budget',
+      remaining: 'Left',
+      share: 'Share',
+    },
+    left: (amount: string) => `${amount} left`,
+    over: (amount: string) => `${amount} over`,
+    lastMonth: (amount: string) => `last month ${amount}`,
+    count: (n: number) => (n === 1 ? '1 payment' : `${n} payments`),
+    uncategorised: 'Uncategorised',
+    other: 'Other',
+    total: 'Total',
+    noInsights: 'Nothing unusual so far this month.',
+    noSpending: 'No spending yet this month.',
+    netWorth: 'Net worth',
+    offBudget: 'off-budget',
+    showMore: 'Show 12-month views',
+    showLess: 'Hide 12-month views',
+    insight: {
+      category_over: (p: InsightParams, f: InsightFormat) =>
+        `${str(p.category)} is ${f.money(num(p.over))} over budget (${f.money(num(p.spent))} of ${f.money(num(p.reference))}).`,
+      category_near: (p: InsightParams) =>
+        `${str(p.category)} has used ${num(p.share)}% of its budget with ${num(p.daysLeft)} days to go.`,
+      category_above_average: (p: InsightParams, f: InsightFormat) =>
+        `${str(p.category)} is ${num(p.share)}% above what you usually spend by now (${f.money(num(p.spent))} vs ${f.money(num(p.average))}).`,
+      spending_above_average: (p: InsightParams, f: InsightFormat) =>
+        num(p.closed) === 1
+          ? `Spending this month, ${f.money(num(p.projected))}, was above your ${f.money(num(p.average))} average.`
+          : `At this pace the month ends around ${f.money(num(p.projected))}, above your ${f.money(num(p.average))} average.`,
+      recurring_new: (p: InsightParams, f: InsightFormat) =>
+        `New recurring charge: ${str(p.payee)}, ${f.money(num(p.amount))} a month.`,
+      recurring_price_changed: (p: InsightParams, f: InsightFormat) =>
+        `${str(p.payee)} went from ${f.money(num(p.from))} to ${f.money(num(p.to))}.`,
+      recurring_missing: (p: InsightParams, f: InsightFormat) =>
+        `${str(p.payee)} (${f.money(num(p.amount))}) usually charges around day ${num(p.usualDay)} and has not yet.`,
+      large_transaction: (p: InsightParams, f: InsightFormat) =>
+        `${f.money(num(p.amount))} at ${str(p.payee)} on ${f.date(str(p.date))}: about ${num(p.multiple)}× a typical ${str(p.category) || 'expense'}.`,
+      income_down: (p: InsightParams, f: InsightFormat) =>
+        `Income was ${num(p.share)}% below average (${f.money(num(p.income))} vs ${f.money(num(p.average))}).`,
+      uncategorised: (p: InsightParams, f: InsightFormat) =>
+        `${num(p.count)} transactions (${f.money(num(p.amount))}) have no category yet. Sort them in Actual so the totals are complete.`,
+      best_savings_rate: (p: InsightParams) =>
+        `Best savings rate in ${num(p.months)} months: ${num(p.share)}%.`,
+      under_budget: (p: InsightParams, f: InsightFormat) =>
+        `You finished the month ${f.money(num(p.saved))} under budget.`,
+    },
   },
 };
 

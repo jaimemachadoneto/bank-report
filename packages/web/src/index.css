@@ -50,6 +50,25 @@
     Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
 }
 
+@theme static {
+  /*
+   * Chart series. A categorical palette validated for colour-vision
+   * deficiency as an ordered set, light and dark stepped separately. Colour
+   * here carries identity only; status keeps warn/danger/success above.
+   *
+   * `static`, because the charts reach these through var() in inline styles
+   * that Tailwind cannot see, and it drops theme values no class uses.
+   */
+  --color-series-1: #2a78d6;
+  --color-series-2: #eb6834;
+  --color-series-3: #1baf7a;
+  --color-series-4: #eda100;
+  --color-series-5: #e87ba4;
+  --color-series-6: #008300;
+  --color-series-7: #4a3aa7;
+  --color-series-8: #e34948;
+}
+
 @media (prefers-color-scheme: dark) {
   :root {
     --color-canvas: oklch(0.165 0.004 260);
@@ -72,6 +91,15 @@
     --color-danger: oklch(0.68 0.16 25);
     --color-danger-soft: oklch(0.27 0.05 25);
     --color-success: oklch(0.72 0.13 155);
+
+    --color-series-1: #3987e5;
+    --color-series-2: #d95926;
+    --color-series-3: #199e70;
+    --color-series-4: #c98500;
+    --color-series-5: #d55181;
+    --color-series-6: #008300;
+    --color-series-7: #9085e9;
+    --color-series-8: #e66767;
   }
 }
 
