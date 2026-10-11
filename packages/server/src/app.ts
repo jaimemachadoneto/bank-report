@@ -15,6 +15,7 @@ import {
   resolveAccountRequestSchema,
   restoreRequestSchema,
   setIncludeRequestSchema,
+  updateCheckinRequestSchema,
   type FileStatus,
 } from '@bank-report/shared';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply } from 'fastify';
@@ -41,6 +42,7 @@ import { LayoutRefusedError, type Pipeline } from './services/pipeline.js';
 import { PushRefusedError, type PushService } from './services/push.js';
 import { TransferService } from './services/transfers.js';
 import { RestoreRefusedError } from './services/restore.js';
+import { CheckinService } from './services/checkins.js';
 import { ReportRefusedError, ReportService } from './services/report.js';
 
 export interface AppDeps {
@@ -478,10 +480,46 @@ function registerReport(app: FastifyInstance, deps: AppDeps): void {
     deps.report ??
     new ReportService({
       actual: deps.actual,
+      checkins: deps.repo,
       warn: (message, detail) => app.log.warn(detail, message),
     });
+  const checkins = new CheckinService(deps.repo, report);
 
   app.get('/api/report/months', async () => report.months());
+
+  app.get('/api/report/:month/checkins', async (req, reply) => {
+    const { month } = req.params as { month: string };
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      return reply.code(400).send({ error: `not a month: ${month}`, code: 'bad_month' });
+    }
+    return checkins.list(month);
+  });
+
+  app.post('/api/report/:month/checkins', async (req, reply) => {
+    const { month } = req.params as { month: string };
+    try {
+      const { checkin, created } = await checkins.start(month);
+      return reply.code(created ? 201 : 200).send(checkin);
+    } catch (error) {
+      if (error instanceof ReportRefusedError) {
+        return reply
+          .code(REPORT_STATUS[error.code])
+          .send({ error: error.message, code: error.code });
+      }
+      throw error;
+    }
+  });
+
+  app.put('/api/checkins/:id', async (req, reply) => {
+    const id = Number((req.params as { id: string }).id);
+    const parsed = updateCheckinRequestSchema.safeParse(req.body ?? {});
+    if (!Number.isInteger(id) || !parsed.success) {
+      return reply.code(400).send({ error: 'invalid check-in update' });
+    }
+    const updated = checkins.update(id, parsed.data);
+    if (!updated) return reply.code(404).send({ error: 'check-in not found' });
+    return updated;
+  });
 
   app.get('/api/report/:month', async (req, reply) => {
     const { month } = req.params as { month: string };

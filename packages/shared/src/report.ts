@@ -56,6 +56,8 @@ export interface ReportCategory {
   /** The last 12 months ending with this one, oldest first. This month is to date. */
   readonly series: readonly number[];
   readonly status: CategoryStatus;
+  /** Its status got worse since the previous check-in this month. */
+  readonly isNew: boolean;
 }
 
 export interface PacePoint {
@@ -154,6 +156,11 @@ export interface MonthlyReport {
   readonly daysInMonth: number;
   /** The check-in is on or after the month's last day. */
   readonly closed: boolean;
+  /**
+   * The day of the previous check-in this month, which every `isNew` is
+   * measured from. Null when there was none, and then nothing is new.
+   */
+  readonly since: string | null;
   readonly budgetSource: BudgetSource;
   /**
    * Categories where Actual's budget and the transactions disagree on what was
@@ -196,4 +203,40 @@ export interface MonthlyReport {
   /** Total across every account at each month end (this month: the check-in day). */
   readonly netWorth: readonly { readonly month: string; readonly total: number }[];
   readonly insights: readonly ReportInsight[];
+}
+
+/** Something the two of you agreed to do, ticked off at a later check-in. */
+export interface CheckinDecision {
+  readonly id: string;
+  readonly text: string;
+  readonly done: boolean;
+  /** The check-in it was first agreed at, when it was carried over unfinished. */
+  readonly carriedFrom: number | null;
+}
+
+/**
+ * One sitting-down together over a month. What it saw is kept on the server
+ * as ids and tokens only, so the next check-in can tell what is new; the
+ * figures themselves always come from Actual.
+ */
+export interface Checkin {
+  readonly id: number;
+  /** 'YYYY-MM' */
+  readonly month: string;
+  /** 'YYYY-MM-DD', the report's day when it was started. */
+  readonly heldOn: string;
+  readonly notes: string;
+  readonly decisions: readonly CheckinDecision[];
+  /** ISO instant; null until marked reviewed. */
+  readonly reviewedAt: string | null;
+}
+
+export interface CheckinList {
+  /** This month's check-ins, oldest first. */
+  readonly checkins: readonly Checkin[];
+  /**
+   * Unfinished decisions from the last check-in before this month, while this
+   * month has none yet. Starting one carries them into it.
+   */
+  readonly pending: readonly CheckinDecision[];
 }

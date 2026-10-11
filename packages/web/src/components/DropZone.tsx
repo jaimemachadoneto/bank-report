@@ -65,12 +65,12 @@ export function DropZone({
       <div
         {...dragProps}
         className={`rounded-lg border border-dashed px-6 py-12 text-center transition-colors ${
-          over ? 'border-focus bg-focus/5' : 'border-line-strong'
+          over ? 'border-ring bg-focus/5' : 'border-input'
         }`}
       >
         {input}
-        <p className="text-base font-medium text-fg">{t.inbox.emptyTitle}</p>
-        <p className="mx-auto mt-1.5 max-w-sm text-sm text-fg-muted">{t.inbox.emptyBody}</p>
+        <p className="text-base font-medium text-foreground">{t.inbox.emptyTitle}</p>
+        <p className="mx-auto mt-1.5 max-w-sm text-sm text-muted-foreground">{t.inbox.emptyBody}</p>
         <div className="mt-5">
           <Button variant="primary" onClick={() => inputRef.current?.click()}>
             {t.inbox.chooseFile}
@@ -85,8 +85,8 @@ export function DropZone({
       {...dragProps}
       className={`mt-3 flex items-center justify-center gap-1.5 rounded-md border border-dashed py-3 text-xs transition-colors ${
         over
-          ? 'border-focus bg-focus/5 text-fg'
-          : 'border-line text-fg-subtle hover:border-line-strong'
+          ? 'border-ring bg-focus/5 text-foreground'
+          : 'border-border text-muted-foreground hover:border-input'
       }`}
     >
       {input}
@@ -94,7 +94,7 @@ export function DropZone({
       <button
         type="button"
         onClick={() => inputRef.current?.click()}
-        className="rounded-sm font-medium text-fg-muted underline decoration-line-strong underline-offset-2 transition-colors hover:text-fg hover:decoration-fg-subtle"
+        className="rounded-sm font-medium text-muted-foreground underline decoration-input underline-offset-2 transition-colors hover:text-foreground hover:decoration-muted-foreground"
       >
         {t.inbox.dropHintAction}
       </button>

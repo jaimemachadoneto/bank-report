@@ -21,7 +21,7 @@ export function StatementRow({ file, onOpen }: { file: SourceFile; onOpen: () =>
   const blocking = file.diagnostics.find((d) => d.blocksPush);
 
   return (
-    <div className="group relative border-b border-line last:border-0">
+    <div className="group relative border-b border-border last:border-0">
       <button
         type="button"
         onClick={onOpen}
@@ -29,23 +29,23 @@ export function StatementRow({ file, onOpen }: { file: SourceFile; onOpen: () =>
         className="absolute inset-0 rounded-sm"
       />
 
-      <div className="pointer-events-none relative flex flex-col gap-2 py-3.5 transition-colors group-hover:bg-raised/50 sm:flex-row sm:items-start sm:gap-4">
+      <div className="pointer-events-none relative flex flex-col gap-2 py-3.5 transition-colors group-hover:bg-muted/50 sm:flex-row sm:items-start sm:gap-4">
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className="truncate font-medium text-fg">{file.filename}</span>
+            <span className="truncate font-medium text-foreground">{file.filename}</span>
             {file.periodFrom && file.periodTo && (
-              <span className="tnum shrink-0 text-xs text-fg-subtle">
+              <span className="tnum shrink-0 text-xs text-muted-foreground">
                 {formatDateShort(file.periodFrom, t.locale)}–
                 {formatDateShort(file.periodTo, t.locale)}
               </span>
             )}
           </div>
 
-          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-fg-muted">
+          <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-muted-foreground">
             {file.accountName ? (
               <span className="truncate">{file.accountName}</span>
             ) : (
-              <span className="text-fg-subtle">{t.statement.noAccount}</span>
+              <span className="text-muted-foreground">{t.statement.noAccount}</span>
             )}
             {file.rowCount > 0 && (
               <>
@@ -60,7 +60,7 @@ export function StatementRow({ file, onOpen }: { file: SourceFile; onOpen: () =>
                 {file.ambiguousCount > 0 && (
                   <>
                     <Sep />
-                    <span className="tnum text-warn">
+                    <span className="tnum text-foreground">
                       {t.statement.toReview(file.ambiguousCount)}
                     </span>
                   </>
@@ -70,7 +70,9 @@ export function StatementRow({ file, onOpen }: { file: SourceFile; onOpen: () =>
           </div>
 
           {blocking && (
-            <p className="mt-1.5 line-clamp-2 text-xs text-warn">{diagnosticText(blocking, t)}</p>
+            <p className="mt-1.5 line-clamp-2 text-xs text-muted-foreground">
+              {diagnosticText(blocking, t)}
+            </p>
           )}
         </div>
 
@@ -94,8 +96,8 @@ export function StatementRow({ file, onOpen }: { file: SourceFile; onOpen: () =>
           <div className="hidden w-20 text-right sm:block">
             {file.newCount > 0 && (
               <>
-                <span className="tnum text-sm font-semibold text-fg">{file.newCount}</span>
-                <span className="ml-1 text-fg-subtle">{t.statement.newCount}</span>
+                <span className="tnum text-sm font-semibold text-foreground">{file.newCount}</span>
+                <span className="ml-1 text-muted-foreground">{t.statement.newCount}</span>
               </>
             )}
           </div>
@@ -107,7 +109,7 @@ export function StatementRow({ file, onOpen }: { file: SourceFile; onOpen: () =>
 
 function Sep() {
   return (
-    <span aria-hidden className="text-fg-subtle/50">
+    <span aria-hidden className="text-muted-foreground/50">
       ·
     </span>
   );

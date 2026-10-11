@@ -23,43 +23,47 @@ export function PushPanel({
   const total = preview.willAdd + preview.willMerge;
 
   return (
-    <section className="rounded-lg border border-line-strong bg-surface">
-      <div className="border-b border-line px-4 py-3">
-        <h2 className="text-sm font-semibold text-fg">{t.push.title}</h2>
+    <section className="rounded-lg border border-input bg-card">
+      <div className="border-b border-border px-4 py-3">
+        <h2 className="text-sm font-semibold text-foreground">{t.push.title}</h2>
       </div>
 
       <div className="space-y-4 px-4 py-4">
         {total === 0 ? (
-          <p className="text-sm text-fg-muted">{t.push.nothing}</p>
+          <p className="text-sm text-muted-foreground">{t.push.nothing}</p>
         ) : (
           <ul className="space-y-1.5 text-sm">
             {preview.willAdd > 0 && (
               <li className="flex items-baseline gap-2.5">
-                <span className="tnum w-8 shrink-0 text-right font-semibold text-fg">
+                <span className="tnum w-8 shrink-0 text-right font-semibold text-foreground">
                   {preview.willAdd}
                 </span>
-                <span className="text-fg-muted">{t.push.willAdd}</span>
+                <span className="text-muted-foreground">{t.push.willAdd}</span>
               </li>
             )}
             {preview.willLinkTransfers > 0 && (
               <li className="flex items-baseline gap-2.5">
-                <span className="tnum w-8 shrink-0 text-right font-semibold text-fg">
+                <span className="tnum w-8 shrink-0 text-right font-semibold text-foreground">
                   {preview.willLinkTransfers}
                 </span>
-                <span className="text-fg-muted">
+                <span className="text-muted-foreground">
                   {t.push.willLink}
-                  <span className="mt-0.5 block text-xs text-fg-subtle">{t.push.linkHint}</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {t.push.linkHint}
+                  </span>
                 </span>
               </li>
             )}
             {preview.willMerge > 0 && (
               <li className="flex items-baseline gap-2.5">
-                <span className="tnum w-8 shrink-0 text-right font-semibold text-fg">
+                <span className="tnum w-8 shrink-0 text-right font-semibold text-foreground">
                   {preview.willMerge}
                 </span>
-                <span className="text-fg-muted">
+                <span className="text-muted-foreground">
                   {t.push.willMerge}
-                  <span className="mt-0.5 block text-xs text-fg-subtle">{t.push.mergeHint}</span>
+                  <span className="mt-0.5 block text-xs text-muted-foreground">
+                    {t.push.mergeHint}
+                  </span>
                 </span>
               </li>
             )}

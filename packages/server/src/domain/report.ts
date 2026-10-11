@@ -16,6 +16,7 @@ import {
   type ReportRecurring,
   type ReportTransaction,
 } from '@bank-report/shared';
+import { createHash } from 'node:crypto';
 import type { ActualAccountInfo, BudgetMonth, LedgerTransaction } from '../actual/port.js';
 
 export interface ReportConfig {
@@ -63,12 +64,38 @@ export interface ReportInput {
   /** Each account's balance at the end of `asOf`. */
   readonly balancesAsOf: ReadonlyMap<string, number>;
   /** What the previous check-in this month saw; null when there was none. */
-  readonly seen?: {
-    readonly transactions: ReadonlySet<string>;
-    readonly insights: ReadonlySet<string>;
-  } | null;
+  readonly seen?: Seen | null;
   readonly config?: ReportConfig;
 }
+
+/**
+ * What a check-in saw, kept so the next one can mark what is new. Insights are
+ * kept as tokens, not keys, because a key can name a payee and this is stored.
+ */
+export interface Seen {
+  /** The day of that check-in. */
+  readonly heldOn: string;
+  readonly transactions: ReadonlySet<string>;
+  /** `insightToken(key)` of each insight. */
+  readonly insights: ReadonlySet<string>;
+  readonly categories: ReadonlyMap<string, CategoryStatus>;
+}
+
+/** An insight key as stored: stable, and with no payee or category name in it. */
+export function insightToken(key: string): string {
+  return createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+/** A status that asks for attention; a change into one of these is news. */
+const ATTENTION: ReadonlySet<CategoryStatus> = new Set(['over', 'near', 'ahead', 'unbudgeted']);
+const RANK: Record<CategoryStatus, number> = {
+  idle: 0,
+  ok: 0,
+  unbudgeted: 1,
+  ahead: 2,
+  near: 3,
+  over: 4,
+};
 
 type Kind = 'income' | 'spending' | 'uncategorised' | 'ignore';
 
@@ -264,6 +291,9 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     list.filter((e) => e.kind === kind).reduce((s, e) => s + e.value, 0);
 
   const current = inMonth(month);
+  // Actual's budget totals the whole calendar month; what was booked after the
+  // check-in day is taken back out, so every figure is as of that day.
+  const later = allEntries.filter((e) => e.month === month && e.t.date > asOf);
 
   /**
    * A month's totals as Actual's budget states them: income is what its
@@ -289,11 +319,16 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
           incomeCategories.has(t.categoryId),
       )
       .reduce((s, t) => s + t.amount, 0);
+    const afterAsOf = m === month ? later : [];
     return totals(
       m,
-      cats.filter((c) => c.isIncome).reduce((s, c) => s + c.activity, 0) - openingBalances,
+      cats.filter((c) => c.isIncome).reduce((s, c) => s + c.activity, 0) -
+        openingBalances -
+        sumKind(afterAsOf, 'income'),
       // `0 -` rather than unary minus, so an empty month is 0 and not -0.
-      0 - cats.filter((c) => !c.isIncome).reduce((s, c) => s + c.activity, 0),
+      0 -
+        cats.filter((c) => !c.isIncome).reduce((s, c) => s + c.activity, 0) -
+        sumKind(afterAsOf, 'spending'),
       partial,
     );
   };
@@ -304,13 +339,12 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
 
   // ── Headline ──────────────────────────────────────────────────────────────
   const currentTotals = monthTotals(month);
-  const sameDayLast = inMonth(previousMonth, day);
-  const lastMonthSameDay = totals(
-    previousMonth,
-    sumKind(sameDayLast, 'income'),
-    sumKind(sameDayLast, 'spending'),
-    true,
-  );
+  // A closed month is compared with the whole of the month before, which may
+  // be longer; a running one with the same days of it.
+  const sameDayLast = inMonth(previousMonth, closed ? 31 : day);
+  const lastMonthSameDay = closed
+    ? monthTotals(previousMonth)
+    : totals(previousMonth, sumKind(sameDayLast, 'income'), sumKind(sameDayLast, 'spending'), true);
 
   // The month the data starts in is only part of a month unless it starts in
   // its first days, so it never counts toward an average: one transaction on
@@ -366,7 +400,11 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     return map;
   };
   const spentByMonth = new Map(window12.concat(history6).map((m) => [m, spentIn(m)]));
-  const currentSpent = spentByMonth.get(month)!;
+  const wholeMonthSpent = spentByMonth.get(month)!;
+  const currentSpent = new Map(wholeMonthSpent);
+  for (const [id, value] of spentBy(later))
+    currentSpent.set(id, (currentSpent.get(id) ?? 0) - value);
+  spentByMonth.set(month, currentSpent);
 
   // Decided from the categories, not from `totalBudgeted`: an envelope budget
   // reports that total negative (it is subtracted from "To budget"), so a
@@ -378,6 +416,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     ? 'actual'
     : 'average';
 
+  const seen = input.seen ?? null;
   const categories: ReportCategory[] = [];
   for (const [id, info] of categoryInfo) {
     const spent = currentSpent.get(id) ?? 0;
@@ -397,7 +436,11 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     let status: CategoryStatus;
     if (reference <= 0) status = spent > 0 ? 'unbudgeted' : 'idle';
     else if (spent > reference) status = 'over';
-    else if (spent >= reference * config.nearShare) status = 'near';
+    // Near only while more is still to come: a bill paid in full on the day
+    // a typical month pays it is done, not nearly over, and a closed month
+    // that stayed within the budget stayed within it.
+    else if (!closed && spent >= reference * config.nearShare && spent > expectedByNow)
+      status = 'near';
     else if (
       !closed &&
       spent > expectedByNow * config.aheadFactor &&
@@ -417,6 +460,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
       average6,
       series: window12.map((m) => spentByMonth.get(m)!.get(id) ?? 0),
       status,
+      isNew: seen !== null && worsened(seen.categories.get(id), status),
     });
   }
   categories.sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name));
@@ -450,7 +494,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
   const ledgerSpent = spentBy(allEntries.filter((e) => e.month === month));
   const discrepancies: Discrepancy[] = [];
   for (const [id, info] of categoryInfo) {
-    const fromActual = currentSpent.get(id) ?? 0;
+    const fromActual = wholeMonthSpent.get(id) ?? 0;
     const fromLedger = ledgerSpent.get(id) ?? 0;
     if (fromActual !== fromLedger) {
       discrepancies.push({
@@ -490,7 +534,6 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
   const trend = window12.map(monthTotals);
 
   // ── Transactions ──────────────────────────────────────────────────────────
-  const seen = input.seen ?? null;
   const toReportTransaction = (e: Entry): ReportTransaction => ({
     id: e.t.id,
     date: e.t.date,
@@ -582,7 +625,10 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     largestCandidates: current.filter((e) => e.kind === 'spending'),
     history: entries.filter((e) => e.month !== month && e.kind === 'spending'),
     categoryNames: new Map([...categoryInfo].map(([id, c]) => [id, c.name])),
-  }).map((insight) => ({ ...insight, isNew: seen !== null && !seen.insights.has(insight.key) }));
+  }).map((insight) => ({
+    ...insight,
+    isNew: seen !== null && !seen.insights.has(insightToken(insight.key)),
+  }));
 
   return {
     month,
@@ -590,6 +636,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     day,
     daysInMonth: length,
     closed,
+    since: seen?.heldOn ?? null,
     budgetSource,
     discrepancies,
     headline: {
@@ -614,6 +661,12 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     netWorth,
     insights,
   };
+}
+
+/** A category is news when it moved into a status that asks for attention, or a worse one. */
+function worsened(before: CategoryStatus | undefined, now: CategoryStatus): boolean {
+  if (!ATTENTION.has(now)) return false;
+  return before === undefined || RANK[now] > RANK[before];
 }
 
 /**

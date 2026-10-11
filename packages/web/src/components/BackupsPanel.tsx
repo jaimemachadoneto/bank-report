@@ -85,7 +85,7 @@ export function BackupsPanel() {
         >
           {t.backups.title}
         </SectionHeading>
-        <p className="mt-3 max-w-prose text-sm text-fg-muted">{t.backups.intro}</p>
+        <p className="mt-3 max-w-prose text-sm text-muted-foreground">{t.backups.intro}</p>
       </div>
 
       <AnimatePresence>
@@ -127,9 +127,9 @@ export function BackupsPanel() {
             <Skeleton className="h-10 w-full" />
           </div>
         ) : backups.data && backups.data.backups.length === 0 ? (
-          <p className="text-sm text-fg-muted">{t.backups.empty}</p>
+          <p className="text-sm text-muted-foreground">{t.backups.empty}</p>
         ) : (
-          <ul className="divide-y divide-line/70">
+          <ul className="divide-y divide-border/70">
             {backups.data?.backups.map((backup) => (
               <BackupRow
                 key={backup.name}
@@ -145,7 +145,7 @@ export function BackupsPanel() {
 
       <section>
         <SectionHeading>{t.backups.uploadTitle}</SectionHeading>
-        <p className="mt-3 text-sm text-fg-muted">{t.backups.uploadHint}</p>
+        <p className="mt-3 text-sm text-muted-foreground">{t.backups.uploadHint}</p>
         <input
           ref={fileInput}
           type="file"
@@ -186,14 +186,16 @@ function BackupRow({
   return (
     <li className="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:gap-4">
       <div className="min-w-0 flex-1">
-        <div className="truncate text-sm text-fg">{formatInstant(backup.modified, locale)}</div>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-fg-muted">
+        <div className="truncate text-sm text-foreground">
+          {formatInstant(backup.modified, locale)}
+        </div>
+        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
           <Status tone={backup.kind === 'replaced' ? 'warn' : 'neutral'}>
             {t.backups.kind[backup.kind]}
           </Status>
           <span className="tnum">{formatBytes(backup.bytes, locale)}</span>
           {backup.kind === 'actual-cache' && (
-            <span className="text-fg-subtle">{t.backups.cacheHint}</span>
+            <span className="text-muted-foreground">{t.backups.cacheHint}</span>
           )}
         </div>
       </div>
@@ -203,7 +205,7 @@ function BackupRow({
         <a
           href={api.backupDownloadUrl(backup.name)}
           download={backup.name}
-          className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-raised hover:text-fg"
+          className="inline-flex h-7 shrink-0 items-center justify-center gap-1.5 rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           {t.backups.download}
         </a>
@@ -236,9 +238,9 @@ function PendingRestorePanel({
   const { t } = useI18n();
 
   return (
-    <div className="rounded-md border border-warn/35 bg-warn-soft px-4 py-3.5">
-      <div className="text-sm font-medium text-fg">{t.backups.pendingTitle}</div>
-      <div className="mt-0.5 text-xs text-fg-muted">{t.backups.pendingFrom(source)}</div>
+    <div className="rounded-md border border-warning/35 bg-warning/10 px-4 py-3.5">
+      <div className="text-sm font-medium text-foreground">{t.backups.pendingTitle}</div>
+      <div className="mt-0.5 text-xs text-muted-foreground">{t.backups.pendingFrom(source)}</div>
 
       <div className="mt-4 grid gap-4 sm:grid-cols-2">
         {before && (
@@ -247,7 +249,7 @@ function PendingRestorePanel({
         <Side label={t.backups.pendingAfter} summary={after} />
       </div>
 
-      <p className="mt-4 max-w-prose text-xs text-fg-muted">{t.backups.pendingKept}</p>
+      <p className="mt-4 max-w-prose text-xs text-muted-foreground">{t.backups.pendingKept}</p>
 
       <div className="mt-4 flex flex-wrap items-center gap-2">
         <Button variant="danger" disabled={busy} onClick={onConfirm}>
@@ -275,12 +277,14 @@ function Side({
 
   return (
     <div>
-      <div className="text-2xs font-medium uppercase tracking-[0.07em] text-fg-subtle">{label}</div>
-      <div className="mt-1 text-sm text-fg">
+      <div className="text-2xs font-medium uppercase tracking-[0.07em] text-muted-foreground">
+        {label}
+      </div>
+      <div className="mt-1 text-sm text-foreground">
         {t.backups.counts(summary.files, summary.transactions)}
       </div>
-      <div className="mt-0.5 text-xs text-fg-muted">{t.backups.pushed(summary.pushed)}</div>
-      {note && <div className="mt-0.5 text-xs text-fg-subtle">{note}</div>}
+      <div className="mt-0.5 text-xs text-muted-foreground">{t.backups.pushed(summary.pushed)}</div>
+      {note && <div className="mt-0.5 text-xs text-muted-foreground">{note}</div>}
     </div>
   );
 }

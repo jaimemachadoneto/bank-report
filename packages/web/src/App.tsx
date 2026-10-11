@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'motion/react';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { BackupsPanel } from './components/BackupsPanel.js';
 import { useToast } from './components/Toasts.js';
 import { DropOverlay, useDocumentDrop } from './components/DropOverlay.js';
@@ -27,6 +27,7 @@ import { ApiError, api } from './lib/api.js';
 import { diagnosticText } from './lib/diagnostics.js';
 import { formatDate } from './lib/format.js';
 import { useI18n } from './lib/i18n/index.js';
+import { isReportHash } from './lib/report-view.js';
 import { uploadFeedback } from './lib/upload.js';
 import { canPush, canVerify, needsAttention, statusView } from './lib/status.js';
 
@@ -34,7 +35,15 @@ type View =
   { name: 'inbox' } | { name: 'file'; id: number } | { name: 'backups' } | { name: 'report' };
 
 export function App() {
-  const [view, setView] = useState<View>({ name: 'inbox' });
+  // The report has an address, so a month can be bookmarked or opened to print.
+  const [view, setView] = useState<View>(() =>
+    isReportHash(window.location.hash) ? { name: 'report' } : { name: 'inbox' },
+  );
+  useEffect(() => {
+    if (view.name !== 'report' && window.location.hash !== '') {
+      window.history.replaceState(null, '', window.location.pathname + window.location.search);
+    }
+  }, [view.name]);
   const { t } = useI18n();
   const toast = useToast();
   const queryClient = useQueryClient();
@@ -111,12 +120,20 @@ export function App() {
     <div className="min-h-dvh">
       <DropOverlay visible={dragging} />
 
-      <header className="sticky top-0 z-30 border-b border-line bg-canvas/85 backdrop-blur-sm">
+      <header className="sticky top-0 z-30 border-b border-border bg-background/85 backdrop-blur-sm print:hidden">
         <div
           className={`mx-auto flex h-12 items-center gap-3 px-4 sm:px-6 ${view.name === 'report' ? 'max-w-6xl' : 'max-w-3xl'}`}
         >
           {view.name === 'inbox' ? (
-            <span className="text-sm font-semibold tracking-tight">{t.app.name}</span>
+            <span className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+              <span
+                aria-hidden
+                className="grid size-6 place-items-center rounded-sm bg-foreground text-xs font-bold text-background"
+              >
+                {t.app.name.charAt(0)}
+              </span>
+              {t.app.name}
+            </span>
           ) : (
             <Button variant="ghost" size="sm" onClick={() => setView({ name: 'inbox' })}>
               ← {t.app.back}
@@ -141,7 +158,7 @@ export function App() {
               </Button>
             )}
             {upload.isPending && (
-              <span className="flex items-center gap-1.5 text-xs text-fg-muted">
+              <span className="flex items-center gap-1.5 text-xs text-muted-foreground">
                 <Spinner />
                 {t.app.processing}
               </span>
@@ -151,7 +168,7 @@ export function App() {
       </header>
 
       <main
-        className={`mx-auto px-4 pb-24 pt-8 sm:px-6 ${view.name === 'report' ? 'max-w-6xl' : 'max-w-3xl'}`}
+        className={`mx-auto px-4 pb-24 pt-8 sm:px-6 print:max-w-none print:p-0 ${view.name === 'report' ? 'max-w-6xl' : 'max-w-3xl'}`}
       >
         <AnimatePresence mode="wait">
           {view.name === 'report' ? (
@@ -247,7 +264,7 @@ function ListSkeleton() {
   return (
     <div className="space-y-3">
       {[0, 1, 2].map((i) => (
-        <div key={i} className="border-b border-line py-3.5">
+        <div key={i} className="border-b border-border py-3.5">
           <Skeleton className="h-4 w-48" />
           <Skeleton className="mt-2 h-3 w-64" />
         </div>
@@ -352,11 +369,11 @@ function FileDetail({
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <h1 className="truncate text-xl font-semibold tracking-tight">{file.filename}</h1>
-            <p className="mt-1 text-sm text-fg-muted">
+            <p className="mt-1 text-sm text-muted-foreground">
               {file.accountName ?? t.statement.noAccountAssigned}
               {file.periodFrom && file.periodTo && (
                 <>
-                  <span className="mx-1.5 text-fg-subtle">·</span>
+                  <span className="mx-1.5 text-muted-foreground">·</span>
                   <span className="tnum">
                     {formatDate(file.periodFrom, t.locale)} – {formatDate(file.periodTo, t.locale)}
                   </span>
@@ -438,10 +455,10 @@ function FileDetail({
         <Notice tone={send.data.failed > 0 ? 'warn' : 'neutral'}>
           <p>{t.push.done(send.data.added, send.data.merged)}</p>
           {send.data.linkedTransfers > 0 && (
-            <p className="mt-1 text-fg-muted">{t.push.linked(send.data.linkedTransfers)}</p>
+            <p className="mt-1 text-muted-foreground">{t.push.linked(send.data.linkedTransfers)}</p>
           )}
           {send.data.failed > 0 && (
-            <p className="mt-1 text-fg-muted">{t.push.partial(send.data.failed)}</p>
+            <p className="mt-1 text-muted-foreground">{t.push.partial(send.data.failed)}</p>
           )}
         </Notice>
       )}
@@ -462,7 +479,7 @@ function FileDetail({
       {file.status === 'parse_failed' && (
         <Notice tone="danger">
           <p className="font-medium">{t.file.parseFailedTitle}</p>
-          <p className="mt-0.5 text-fg-muted">{t.file.parseFailedBody}</p>
+          <p className="mt-0.5 text-muted-foreground">{t.file.parseFailedBody}</p>
         </Notice>
       )}
 
@@ -515,7 +532,7 @@ function FileDetail({
           <SectionHeading>{t.file.readingNotes}</SectionHeading>
           <ul className="mt-2 space-y-1.5">
             {notes.map((d, i) => (
-              <li key={i} className="flex gap-2.5 text-xs text-fg-muted">
+              <li key={i} className="flex gap-2.5 text-xs text-muted-foreground">
                 <span aria-hidden className="mt-1.5 size-1 shrink-0 rounded-full bg-fg-subtle/60" />
                 <span>{diagnosticText(d, t)}</span>
               </li>
@@ -535,12 +552,14 @@ function FileDetail({
           >
             {t.file.discarded(discarded.length)}
           </SectionHeading>
-          <p className="mt-1 text-xs text-fg-subtle">{t.file.discardedBody}</p>
+          <p className="mt-1 text-xs text-muted-foreground">{t.file.discardedBody}</p>
           {showDiscarded && (
             <ul className="mt-3 space-y-1 text-xs">
               {discarded.map((d, i) => (
-                <li key={i} className="tnum flex gap-3 text-fg-muted">
-                  <span className="w-16 shrink-0 text-fg-subtle">{t.file.row(d.sheetRow)}</span>
+                <li key={i} className="tnum flex gap-3 text-muted-foreground">
+                  <span className="w-16 shrink-0 text-muted-foreground">
+                    {t.file.row(d.sheetRow)}
+                  </span>
                   <span>
                     {t.discardReason[d.reason as keyof typeof t.discardReason] ?? d.reason}
                   </span>

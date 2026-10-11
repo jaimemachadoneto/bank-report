@@ -431,6 +431,7 @@ export const en = {
           : `Actual has no budget amounts for this month, so each category is compared with its average over ${months === 1 ? 'the last complete month' : `the last ${months} complete months`}.`,
     },
     sections: {
+      totals: 'Income and spending',
       insights: 'What stands out',
       budget: 'Budget vs actual',
       whereItWent: 'Where it went',
@@ -495,6 +496,109 @@ export const en = {
     offBudget: 'off-budget',
     showMore: 'Show 12-month views',
     showLess: 'Hide 12-month views',
+    print: 'Print',
+    printTitle: (month: string) => `Monthly report · ${month}`,
+    asOf: (date: string) => `As of ${date}`,
+    printed: (date: string) => `Printed on ${date}`,
+    mode: {
+      running: (day: number, total: number) => `Month to date · day ${day} of ${total}`,
+      closed: 'Closed month',
+    },
+    budgetStatus: {
+      title: 'Budget status',
+      spentOf: (amount: string) => `spent of ${amount} budgeted`,
+      spentOfAverage: (amount: string) => `spent of ${amount}, your average month`,
+      planByToday: 'Plan by today',
+      verdict: {
+        on_plan: 'On plan',
+        ahead: 'Ahead of plan',
+        under: 'Under plan',
+        over: 'Over budget',
+        no_budget: 'No budget',
+      },
+      vsPlanMore: (amount: string) => `${amount} more than the plan by today`,
+      vsPlanLess: (amount: string) => `${amount} less than the plan by today`,
+      left: 'Left to spend',
+      perDay: (amount: string, days: number) =>
+        days === 1 ? `${amount} for the last day` : `${amount} a day for ${days} days`,
+      overBy: 'Over the budget by',
+      projected: 'Heading for',
+      projectedOver: (amount: string) => `${amount} over the budget`,
+      projectedUnder: (amount: string) => `${amount} under the budget`,
+      finishedUnder: 'Finished under the budget by',
+      savingsRate: 'Savings rate',
+      noRate: 'no income yet',
+    },
+    kpi: {
+      income: 'Income',
+      spending: 'Spending',
+      net: 'Saved',
+      vsLastMonth: 'vs last month',
+      vsSameDay: 'vs same day last month',
+      vsAverage: 'vs average',
+    },
+    staleAccounts: (n: number) =>
+      n === 1 ? '1 account may be missing statements' : `${n} accounts may be missing statements`,
+    col: {
+      category: 'Category',
+      budgeted: 'Budgeted',
+      average: 'Average',
+      spent: 'Spent',
+      left: 'Left',
+      progress: 'Progress',
+      status: 'Status',
+      trend: '12 months',
+      payee: 'Payee',
+      total: 'Total',
+      lastMonth: 'Last month',
+      date: 'Date',
+      amount: 'Amount',
+      usual: 'Usual',
+      thisMonth: 'This month',
+      account: 'Account',
+      start: 'Start of month',
+      end: 'Now',
+      change: 'Change',
+      month: 'Month',
+    },
+    byGroup: 'By group',
+    checkin: {
+      title: 'Our notes',
+      start: 'Start check-in',
+      startHint:
+        'Starting one keeps a note of what you see today, so the next check-in can mark what is new.',
+      pending: 'Still open from last time',
+      carried: 'carried over',
+      decisions: 'Decisions',
+      noDecisions: 'No decisions yet.',
+      decisionPlaceholder: 'What did you agree to do?',
+      add: 'Add',
+      remove: (text: string) => `Remove “${text}”`,
+      notes: 'Notes',
+      notesPlaceholder: 'What stood out, and what you talked about',
+      saving: 'Saving…',
+      saved: 'Saved',
+      saveFailed: 'Could not save. Try again.',
+      markReviewed: 'Mark as reviewed',
+      reviewedOn: (date: string) => `Reviewed together on ${date}`,
+      reopen: 'Reopen',
+      held: (date: string) => `Check-in of ${date}`,
+      earlier: 'Earlier this month',
+      none: 'No check-in yet this month.',
+      open: 'not reviewed',
+    },
+    fresh: {
+      badge: 'New',
+      since: (date: string, count: number) =>
+        count === 0
+          ? `Nothing new since the check-in on ${date}`
+          : count === 1
+            ? `1 new transaction since the check-in on ${date}`
+            : `${count} new transactions since the check-in on ${date}`,
+      title: (date: string) => `New since ${date}`,
+      onlyNew: 'Only what is new',
+      noneNew: 'Nothing new here since the last check-in.',
+    },
     insight: {
       category_over: (p: InsightParams, f: InsightFormat) =>
         `${str(p.category)} is ${f.money(num(p.over))} over budget (${f.money(num(p.spent))} of ${f.money(num(p.reference))}).`,
@@ -517,7 +621,9 @@ export const en = {
       income_down: (p: InsightParams, f: InsightFormat) =>
         `Income was ${num(p.share)}% below average (${f.money(num(p.income))} vs ${f.money(num(p.average))}).`,
       uncategorised: (p: InsightParams, f: InsightFormat) =>
-        `${num(p.count)} transactions (${f.money(num(p.amount))}) have no category yet. Sort them in Actual so the totals are complete.`,
+        num(p.count) === 1
+          ? `1 transaction (${f.money(num(p.amount))}) has no category yet. Sort it in Actual so the totals are complete.`
+          : `${num(p.count)} transactions (${f.money(num(p.amount))}) have no category yet. Sort them in Actual so the totals are complete.`,
       best_savings_rate: (p: InsightParams) =>
         `Best savings rate in ${num(p.months)} months: ${num(p.share)}%.`,
       under_budget: (p: InsightParams, f: InsightFormat) =>

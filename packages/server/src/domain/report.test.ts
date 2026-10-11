@@ -4,6 +4,7 @@ import {
   addMonths,
   buildMonthlyReport,
   classify,
+  insightToken,
   typicalCurve,
   type ReportInput,
 } from './report.js';
@@ -378,13 +379,59 @@ describe('buildMonthlyReport', () => {
         asOf: '2026-10-21',
         ledger,
         seen: {
+          heldOn: '2026-10-11',
           transactions: new Set(first.transactions.map((t) => t.id)),
-          insights: new Set(first.insights.map((i) => i.key)),
+          insights: new Set(first.insights.map((i) => insightToken(i.key))),
+          categories: new Map(first.categories.map((c) => [c.id, c.status])),
         },
       }),
     );
     const fresh = second.transactions.filter((t) => t.isNew).map((t) => t.date);
     expect(fresh.sort()).toEqual(['2026-10-12', '2026-10-15', '2026-10-19']);
+    expect(second.since).toBe('2026-10-11');
+    expect(first.since).toBeNull();
+  });
+
+  it('marks a category whose status got worse since the previous check-in', () => {
+    const month = '2026-10';
+    const before = [
+      ...history('2026-09', 6),
+      txn({ date: '2026-10-03', amount: -5000, payeeName: 'Market', categoryId: 'groceries' }),
+    ];
+    const first = buildMonthlyReport(input({ month, asOf: '2026-10-05', ledger: before }));
+    expect(first.categories.find((c) => c.id === 'groceries')!.status).toBe('ok');
+
+    const after = [
+      ...before,
+      txn({ date: '2026-10-07', amount: -40000, payeeName: 'Market', categoryId: 'groceries' }),
+    ];
+    const second = buildMonthlyReport(
+      input({
+        month,
+        asOf: '2026-10-11',
+        ledger: after,
+        seen: {
+          heldOn: '2026-10-05',
+          transactions: new Set(first.transactions.map((t) => t.id)),
+          insights: new Set(first.insights.map((i) => insightToken(i.key))),
+          categories: new Map(first.categories.map((c) => [c.id, c.status])),
+        },
+      }),
+    );
+    const groceries = second.categories.find((c) => c.id === 'groceries')!;
+
+    expect(second.since).toBe('2026-10-05');
+    expect(groceries.status).toBe('over');
+    expect(groceries.isNew).toBe(true);
+    expect(second.categories.find((c) => c.id === 'rent')!.isNew).toBe(false);
+    expect(second.insights.find((i) => i.key === 'category_over:groceries')?.isNew).toBe(true);
+  });
+
+  it('keeps insight tokens free of the names in the key', () => {
+    const token = insightToken('recurring_new:Cloud Photos');
+    expect(token).toMatch(/^[0-9a-f]{16}$/);
+    expect(token).toBe(insightToken('recurring_new:Cloud Photos'));
+    expect(token).not.toBe(insightToken('recurring_new:Other'));
   });
 
   it('celebrates a best-ever savings rate and an under-budget month', () => {
@@ -588,5 +635,64 @@ describe('buildMonthlyReport', () => {
     expect(report.headline.averageMonths).toBe(2);
     expect(report.headline.average?.spending).toBe(127299);
     expect(report.budgetSource).toBe('average');
+  });
+});
+
+describe('buildMonthlyReport, against the check-in day', () => {
+  // Actual's budget totals the whole calendar month. A check-in held on the
+  // 11th, or looked at again later as of the 11th, must not count what was
+  // booked after that day: the headline, the categories and the pace would
+  // otherwise describe two different months.
+  it('leaves out of every total what was booked after the check-in day', () => {
+    const ledger = [
+      ...history('2026-09', 6),
+      ...steadyMonth('2026-10'), // the whole of October, groceries on the 12th included
+    ];
+    const report = buildMonthlyReport(input({ month: '2026-10', asOf: '2026-10-11', ledger }));
+    const groceries = report.categories.find((c) => c.id === 'groceries')!;
+
+    // Rent on the 1st, groceries on the 5th, streaming on the 10th.
+    expect(report.headline.current.spending).toBe(80000 + 10000 + 1299);
+    expect(report.headline.current.income).toBe(0);
+    expect(groceries.spent).toBe(10000);
+    expect(report.pace[10]!.actual).toBe(report.headline.current.spending);
+    expect(report.discrepancies).toEqual([]);
+  });
+
+  it('does not warn about a bill already paid in full when a typical month pays it then too', () => {
+    const ledger = [
+      ...history('2026-09', 6),
+      ...steadyMonth('2026-10').filter((t) => t.date <= '2026-10-11'),
+    ];
+    const report = buildMonthlyReport(input({ month: '2026-10', asOf: '2026-10-11', ledger }));
+    const rent = report.categories.find((c) => c.id === 'rent')!;
+
+    expect(rent.spent).toBe(rent.reference);
+    expect(rent.status).toBe('ok');
+    expect(report.insights.find((i) => i.key === 'category_near:rent')).toBeUndefined();
+  });
+
+  it('calls a category spent exactly to its budget in a closed month on track, not nearly used', () => {
+    const report = buildMonthlyReport(
+      input({ month: '2026-09', asOf: '2026-09-30', ledger: history('2026-09', 7) }),
+    );
+    const rent = report.categories.find((c) => c.id === 'rent')!;
+
+    expect(rent.spent).toBe(rent.reference);
+    expect(rent.status).toBe('ok');
+  });
+
+  it('compares a closed month with the whole of the month before', () => {
+    const ledger = [
+      ...history('2026-01', 6),
+      // A bill on the 30th of January, after the last day February has.
+      txn({ date: '2026-01-30', amount: -5000, payeeName: 'Late', categoryId: 'utilities' }),
+      ...steadyMonth('2026-02'),
+    ];
+    const report = buildMonthlyReport(input({ month: '2026-02', asOf: '2026-02-28', ledger }));
+
+    expect(report.closed).toBe(true);
+    expect(report.headline.lastMonthSameDay.spending).toBe(127299 + 5000);
+    expect(report.headline.lastMonthSameDay.partial).toBe(false);
   });
 });

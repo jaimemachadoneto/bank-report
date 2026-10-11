@@ -9,7 +9,7 @@ export function LanguagePicker() {
       <select
         value={code}
         onChange={(e) => setLanguage(e.target.value as typeof code)}
-        className="h-8 cursor-pointer rounded-md border border-transparent bg-transparent pl-1.5 pr-1 text-sm text-fg-muted transition-colors hover:border-line-strong hover:text-fg"
+        className="h-8 cursor-pointer rounded-md border border-transparent bg-transparent pl-1.5 pr-1 text-sm text-muted-foreground transition-colors hover:border-input hover:text-foreground"
       >
         {LANGUAGE_ORDER.map((c) => (
           <option key={c} value={c}>

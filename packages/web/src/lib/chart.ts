@@ -1,8 +1,8 @@
 /**
  * The little geometry the report's charts need. Hand-rolled rather than a
- * charting library: six chart shapes, all of them drawn in SVG against the
- * app's own tokens, and nothing here that a library would do better than a
- * screenful of arithmetic.
+ * charting library: a few chart shapes, all of them drawn in SVG against the
+ * shared design tokens, and nothing here that a library would do better than
+ * a screenful of arithmetic.
  */
 
 export type Scale = (value: number) => number;
@@ -55,38 +55,4 @@ export function areaUnder(
   const first = points[0]!;
   const last = points[points.length - 1]!;
   return `${line}L${last[0].toFixed(1)},${baseline.toFixed(1)}L${first[0].toFixed(1)},${baseline.toFixed(1)}Z`;
-}
-
-/** One ring segment, angles in radians clockwise from 12 o'clock. */
-export function arcPath(
-  cx: number,
-  cy: number,
-  inner: number,
-  outer: number,
-  start: number,
-  end: number,
-): string {
-  const sweep = end - start;
-  if (sweep >= Math.PI * 2 - 1e-6) {
-    // A full circle cannot be drawn as one arc; draw it as two halves.
-    const mid = start + Math.PI;
-    return arcPath(cx, cy, inner, outer, start, mid) + arcPath(cx, cy, inner, outer, mid, end);
-  }
-  const point = (r: number, a: number) => [cx + r * Math.sin(a), cy - r * Math.cos(a)] as const;
-  const large = sweep > Math.PI ? 1 : 0;
-  const [x0, y0] = point(outer, start);
-  const [x1, y1] = point(outer, end);
-  const [x2, y2] = point(inner, end);
-  const [x3, y3] = point(inner, start);
-  return (
-    `M${x0},${y0}A${outer},${outer} 0 ${large} 1 ${x1},${y1}` +
-    `L${x2},${y2}A${inner},${inner} 0 ${large} 0 ${x3},${y3}Z`
-  );
-}
-
-/** Eight categorical slots, validated as a set in both themes; past seven, "Other". */
-export const SERIES_SLOTS = 8;
-
-export function seriesColor(slot: number): string {
-  return `var(--color-series-${(slot % SERIES_SLOTS) + 1})`;
 }

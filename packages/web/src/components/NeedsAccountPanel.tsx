@@ -27,10 +27,10 @@ export function NeedsAccountPanel({
     !/tarjeta|card|credito/i.test(target.name);
 
   return (
-    <section className="rounded-lg border border-warn/30 bg-warn-soft/40">
-      <div className="border-b border-warn/25 px-4 py-3">
-        <h2 className="text-sm font-semibold text-fg">{t.needsAccount.title}</h2>
-        <p className="mt-1 text-sm text-fg-muted">
+    <section className="rounded-lg border border-warning/30 bg-warn-soft/40">
+      <div className="border-b border-warning/25 px-4 py-3">
+        <h2 className="text-sm font-semibold text-foreground">{t.needsAccount.title}</h2>
+        <p className="mt-1 text-sm text-muted-foreground">
           {file.needsAccountReason
             ? t.needsAccount.reason[file.needsAccountReason]
             : t.needsAccount.reason.no_evidence}
@@ -58,7 +58,7 @@ export function NeedsAccountPanel({
         <div>
           <label
             htmlFor="account-select"
-            className="text-2xs font-medium uppercase tracking-[0.07em] text-fg-subtle"
+            className="text-2xs font-medium uppercase tracking-[0.07em] text-muted-foreground"
           >
             {t.needsAccount.assignTo}
           </label>
@@ -67,7 +67,7 @@ export function NeedsAccountPanel({
               id="account-select"
               value={selected}
               onChange={(e) => setSelected(e.target.value)}
-              className="h-8 flex-1 rounded-md border border-line-strong bg-surface px-2.5 text-sm text-fg"
+              className="h-8 flex-1 rounded-md border border-input bg-card px-2.5 text-sm text-foreground"
             >
               <option value="">{t.needsAccount.choosePlaceholder}</option>
               {accounts
@@ -93,7 +93,7 @@ export function NeedsAccountPanel({
           <Notice tone="warn">{t.needsAccount.cardWarning(target?.name ?? '')}</Notice>
         )}
 
-        <label className="flex cursor-pointer items-start gap-2.5 text-sm text-fg-muted">
+        <label className="flex cursor-pointer items-start gap-2.5 text-sm text-muted-foreground">
           <input
             type="checkbox"
             checked={remember}
@@ -102,7 +102,7 @@ export function NeedsAccountPanel({
           />
           <span>
             {t.needsAccount.remember}
-            <span className="mt-0.5 block text-xs text-fg-subtle">
+            <span className="mt-0.5 block text-xs text-muted-foreground">
               {t.needsAccount.rememberHint}
             </span>
           </span>
@@ -135,32 +135,34 @@ function CandidateOption({
         aria-pressed={selected}
         className={`w-full rounded-md border px-3 py-2.5 text-left transition-colors ${
           selected
-            ? 'border-fg-muted bg-surface'
-            : 'border-line bg-surface/60 hover:border-line-strong'
+            ? 'border-muted-foreground bg-card'
+            : 'border-border bg-card/60 hover:border-input'
         }`}
       >
         <div className="flex items-baseline justify-between gap-3">
-          <span className="truncate text-sm font-medium text-fg">{candidate.accountName}</span>
-          <span className="tnum shrink-0 text-xs text-fg-muted">
+          <span className="truncate text-sm font-medium text-foreground">
+            {candidate.accountName}
+          </span>
+          <span className="tnum shrink-0 text-xs text-muted-foreground">
             {formatPercent(candidate.score, locale)}
           </span>
         </div>
         {candidate.reasons[0] && (
-          <p className="mt-0.5 text-xs text-fg-muted">{candidate.reasons[0]}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{candidate.reasons[0]}</p>
         )}
         {candidate.matchedPairs.length > 0 && (
           <ul className="mt-2 space-y-0.5 text-xs">
             {candidate.matchedPairs.slice(0, 3).map((pair, i) => (
-              <li key={i} className="flex items-baseline gap-2 text-fg-muted">
-                <span className="tnum shrink-0 text-fg-subtle">
+              <li key={i} className="flex items-baseline gap-2 text-muted-foreground">
+                <span className="tnum shrink-0 text-muted-foreground">
                   {formatDateShort(pair.statementDate, locale)}
                 </span>
                 <span className="min-w-0 flex-1 truncate">
                   {pair.statementConcept}
-                  <span className="mx-1 text-fg-subtle">↔</span>
+                  <span className="mx-1 text-muted-foreground">↔</span>
                   {pair.actualPayee}
                 </span>
-                <span className="tnum shrink-0 text-fg">
+                <span className="tnum shrink-0 text-foreground">
                   {formatCents(pair.amountCents, locale)}
                 </span>
               </li>

@@ -1,21 +1,23 @@
 import type { ButtonHTMLAttributes, ReactNode } from 'react';
+import { cn } from '../lib/utils.js';
+import { buttonVariants } from './ui/button.js';
 
 export type Tone = 'neutral' | 'success' | 'warn' | 'danger' | 'accent';
 
 const DOT_TONE: Record<Tone, string> = {
-  neutral: 'bg-fg-subtle',
+  neutral: 'bg-muted-foreground',
   success: 'bg-success',
-  warn: 'bg-warn',
-  danger: 'bg-danger',
-  accent: 'bg-focus',
+  warn: 'bg-warning',
+  danger: 'bg-destructive',
+  accent: 'bg-primary',
 };
 
 const TEXT_TONE: Record<Tone, string> = {
-  neutral: 'text-fg-muted',
-  success: 'text-fg-muted',
-  warn: 'text-warn',
-  danger: 'text-danger',
-  accent: 'text-fg',
+  neutral: 'text-muted-foreground',
+  success: 'text-muted-foreground',
+  warn: 'text-foreground',
+  danger: 'text-foreground',
+  accent: 'text-foreground',
 };
 
 /**
@@ -36,6 +38,10 @@ type ButtonProps = ButtonHTMLAttributes<HTMLButtonElement> & {
   size?: 'sm' | 'md';
 };
 
+/**
+ * The app's button: the shadcn/ui button of the shared design, with the
+ * variant names this app already uses. Keep one `primary` per view.
+ */
 export function Button({
   variant = 'secondary',
   size = 'md',
@@ -43,25 +49,24 @@ export function Button({
   children,
   ...rest
 }: ButtonProps) {
-  const variants = {
-    primary:
-      'bg-accent text-accent-fg hover:bg-accent-hover disabled:bg-line-strong disabled:text-fg-subtle',
-    secondary:
-      'border border-line-strong bg-surface text-fg hover:bg-raised disabled:text-fg-subtle',
-    ghost: 'text-fg-muted hover:bg-raised hover:text-fg',
-    danger: 'border border-line-strong bg-surface text-danger hover:bg-danger-soft',
-  }[variant];
-
-  const sizes = {
-    sm: 'h-7 gap-1.5 px-2.5 text-xs',
-    md: 'h-8 gap-2 px-3 text-sm',
-  }[size];
-
+  const shadcn = {
+    primary: 'default',
+    secondary: 'outline',
+    ghost: 'ghost',
+    danger: 'outline',
+  } as const;
   return (
     <button
       type="button"
       {...rest}
-      className={`inline-flex shrink-0 items-center justify-center rounded-md font-medium transition-colors duration-100 disabled:cursor-not-allowed ${variants} ${sizes} ${className}`}
+      className={cn(
+        buttonVariants({ variant: shadcn[variant], size: 'sm' }),
+        size === 'sm' ? 'h-7 gap-1.5 px-2.5 text-xs' : 'h-8 px-3 text-sm',
+        variant === 'ghost' && 'text-muted-foreground hover:text-foreground',
+        variant === 'danger' && 'text-destructive hover:bg-destructive/10 hover:text-destructive',
+        'shrink-0 disabled:cursor-not-allowed',
+        className,
+      )}
     >
       {children}
     </button>
@@ -78,7 +83,7 @@ export function SectionHeading({
 }) {
   return (
     <div className="flex h-7 items-center justify-between gap-4">
-      <h2 className="text-2xs font-medium uppercase tracking-[0.07em] text-fg-subtle">
+      <h2 className="text-2xs font-medium uppercase tracking-[0.07em] text-muted-foreground">
         {children}
       </h2>
       {trailing}
@@ -95,9 +100,9 @@ export function Notice({
   children: ReactNode;
 }) {
   const styles = {
-    neutral: 'border-line text-fg-muted',
-    warn: 'border-warn/35 bg-warn-soft text-fg',
-    danger: 'border-danger/35 bg-danger-soft text-fg',
+    neutral: 'border-border text-muted-foreground',
+    warn: 'border-warning/35 bg-warning/10 text-foreground',
+    danger: 'border-destructive/35 bg-destructive/10 text-foreground',
   }[tone];
 
   return (
@@ -107,7 +112,7 @@ export function Notice({
           <span
             aria-hidden
             className={`mt-1.5 size-1.5 shrink-0 rounded-full ${
-              tone === 'danger' ? 'bg-danger' : 'bg-warn'
+              tone === 'danger' ? 'bg-destructive' : 'bg-warning'
             }`}
           />
         )}
@@ -128,17 +133,17 @@ export function Metric({
   tone?: Tone;
 }) {
   const color = {
-    neutral: 'text-fg',
-    success: 'text-fg',
-    warn: 'text-warn',
-    danger: 'text-danger',
-    accent: 'text-fg',
+    neutral: 'text-foreground',
+    success: 'text-foreground',
+    warn: 'text-foreground',
+    danger: 'text-destructive',
+    accent: 'text-foreground',
   }[tone];
 
   return (
     <div>
       <div className={`tnum text-xl font-semibold tracking-tight ${color}`}>{value}</div>
-      <div className="mt-0.5 text-xs text-fg-muted">{label}</div>
+      <div className="mt-0.5 text-xs text-muted-foreground">{label}</div>
     </div>
   );
 }
@@ -154,5 +159,5 @@ export function Spinner({ className = '' }: { className?: string }) {
 
 /** Skeleton line for loading states. */
 export function Skeleton({ className = '' }: { className?: string }) {
-  return <div className={`animate-pulse rounded bg-raised ${className}`} />;
+  return <div className={`animate-pulse rounded bg-muted ${className}`} />;
 }
