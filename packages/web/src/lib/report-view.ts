@@ -1,4 +1,4 @@
-import type { MonthlyReport, ReportAccount } from '@bank-report/shared';
+import type { Checkin, CheckinDecision, MonthlyReport, ReportAccount } from '@bank-report/shared';
 
 /**
  * How the month stands against the budget, in the words a check-in uses.
@@ -85,4 +85,36 @@ export function monthFromHash(hash: string): string | null {
 
 export function isReportHash(hash: string): boolean {
   return hash === '#/report' || HASH_RE.test(hash);
+}
+
+/**
+ * The check-in being held on the report's day, which the screen edits, and
+ * the month's earlier ones, newest first, which it shows as a record.
+ */
+export function splitCheckins(
+  checkins: readonly Checkin[],
+  day: string,
+): { current: Checkin | null; earlier: Checkin[] } {
+  return {
+    current: checkins.find((c) => c.heldOn === day) ?? null,
+    earlier: checkins
+      .filter((c) => c.heldOn < day)
+      .sort((a, b) => b.heldOn.localeCompare(a.heldOn) || b.id - a.id),
+  };
+}
+
+/** A unique enough id without `crypto.randomUUID`, which plain http does not have. */
+function decisionId(): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+export function addDecision(
+  decisions: readonly CheckinDecision[],
+  text: string,
+): readonly CheckinDecision[] {
+  const trimmed = text.trim();
+  if (trimmed === '') return decisions;
+  let id = decisionId();
+  while (decisions.some((d) => d.id === id)) id = decisionId();
+  return [...decisions, { id, text: trimmed, done: false, carriedFrom: null }];
 }

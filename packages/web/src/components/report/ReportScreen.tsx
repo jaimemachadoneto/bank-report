@@ -1,5 +1,6 @@
 import type {
   CategoryStatus,
+  CheckinList,
   InsightSeverity,
   MonthlyReport,
   MonthTotals,
@@ -7,7 +8,7 @@ import type {
   ReportCategory,
   ReportInsight,
 } from '@bank-report/shared';
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   ArrowDownRight,
   ArrowUpRight,
@@ -53,6 +54,7 @@ import {
   SwatchItem,
   TrendChart,
 } from './charts.js';
+import { CheckinPanel } from './CheckinPanel.js';
 
 type BadgeVariant = NonNullable<BadgeProps['variant']>;
 
@@ -137,6 +139,17 @@ export function ReportScreen({ onOpenInbox }: { onOpenInbox: () => void }) {
     staleTime: 60_000,
   });
 
+  const queryClient = useQueryClient();
+  const checkins = useQuery({
+    queryKey: ['checkins', month],
+    queryFn: () => api.listCheckins(month!),
+    enabled: month !== null,
+  });
+  const start = useMutation({
+    mutationFn: () => api.startCheckin(month!),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ['checkins', month] }),
+  });
+
   const list = months.data?.months ?? [];
   const index = month ? list.indexOf(month) : -1;
   const previous = index > 0 ? list[index - 1] : undefined;
@@ -155,6 +168,12 @@ export function ReportScreen({ onOpenInbox }: { onOpenInbox: () => void }) {
 
   const data = report.data;
   const title = month ? fmt.month(month) : '';
+  // Starting the check-in is the action of this view until there is one for
+  // the report's day; after that, printing it is.
+  const canStart =
+    data !== undefined &&
+    checkins.data !== undefined &&
+    !checkins.data.checkins.some((c) => c.heldOn === data.asOf);
 
   return (
     <div className="space-y-6 print:space-y-4">
@@ -221,10 +240,19 @@ export function ReportScreen({ onOpenInbox }: { onOpenInbox: () => void }) {
             />
             {t.report.refresh}
           </Button>
-          <Button variant="primary" onClick={() => window.print()} disabled={!data}>
+          <Button
+            variant={canStart ? 'secondary' : 'primary'}
+            onClick={() => window.print()}
+            disabled={!data}
+          >
             <Printer className="size-3.5" aria-hidden />
             {t.report.print}
           </Button>
+          {canStart && (
+            <Button variant="primary" onClick={() => start.mutate()} disabled={start.isPending}>
+              {t.report.checkin.start}
+            </Button>
+          )}
         </div>
       </div>
 
@@ -235,7 +263,15 @@ export function ReportScreen({ onOpenInbox }: { onOpenInbox: () => void }) {
       ) : !data ? (
         <ReportSkeleton />
       ) : (
-        <Report key={data.month} report={data} fmt={fmt} onOpenInbox={onOpenInbox} />
+        <Report
+          key={data.month}
+          report={data}
+          fmt={fmt}
+          onOpenInbox={onOpenInbox}
+          checkins={checkins.data}
+          onStart={() => start.mutate()}
+          starting={start.isPending}
+        />
       )}
     </div>
   );
@@ -245,13 +281,21 @@ function Report({
   report,
   fmt,
   onOpenInbox,
+  checkins,
+  onStart,
+  starting,
 }: {
   report: MonthlyReport;
   fmt: Format;
   onOpenInbox: () => void;
+  checkins: CheckinList | undefined;
+  onStart: () => void;
+  starting: boolean;
 }) {
   const { t } = useI18n();
   const [highlight, setHighlight] = useState<string | null>(null);
+  const [onlyNew, setOnlyNew] = useState(false);
+  const fresh = report.transactions.filter((t) => t.isNew);
 
   const focusCategory = (id: string) => {
     setHighlight(id);
@@ -262,6 +306,24 @@ function Report({
   return (
     <div className="space-y-6 print:space-y-4">
       <DataReady report={report} fmt={fmt} onOpenInbox={onOpenInbox} />
+
+      {report.since && (
+        <div className="flex flex-wrap items-center justify-between gap-3 print:hidden">
+          <p className="flex items-center gap-2 text-sm">
+            <NewBadge />
+            {t.report.fresh.since(fmt.longDate(report.since), fresh.length)}
+          </p>
+          <Button
+            variant="ghost"
+            size="sm"
+            aria-pressed={onlyNew}
+            onClick={() => setOnlyNew((v) => !v)}
+            className={cn(onlyNew && 'bg-accent text-foreground')}
+          >
+            {t.report.fresh.onlyNew}
+          </Button>
+        </div>
+      )}
 
       {report.discrepancies.length > 0 && (
         <Notice tone="warn">
@@ -274,9 +336,17 @@ function Report({
         <Totals report={report} fmt={fmt} />
       </div>
 
-      <Insights insights={report.insights} fmt={fmt} onFocus={focusCategory} />
+      <Insights
+        insights={onlyNew ? report.insights.filter((i) => i.isNew) : report.insights}
+        fmt={fmt}
+        onFocus={focusCategory}
+      />
 
-      <BudgetTable report={report} fmt={fmt} highlight={highlight} />
+      {report.since && fresh.length > 0 && (
+        <NewSince report={report} since={report.since} fmt={fmt} />
+      )}
+
+      <BudgetTable report={report} fmt={fmt} highlight={highlight} onlyNew={onlyNew} />
 
       <div className="grid gap-4 lg:grid-cols-3 print:grid-cols-3">
         <Card className="print-block lg:col-span-2 print:col-span-2">
@@ -338,10 +408,60 @@ function Report({
       </div>
 
       <div className="grid gap-4 lg:grid-cols-2 print:grid-cols-2">
-        <Largest report={report} fmt={fmt} />
+        <Largest report={report} fmt={fmt} onlyNew={onlyNew} />
         <Accounts report={report} fmt={fmt} />
       </div>
+
+      <CheckinPanel
+        month={report.month}
+        day={report.asOf}
+        list={checkins}
+        onStart={onStart}
+        starting={starting}
+      />
     </div>
+  );
+}
+
+function NewBadge() {
+  const { t } = useI18n();
+  return (
+    <Badge variant="neutral" className="bg-primary/10 before:bg-primary">
+      {t.report.fresh.badge}
+    </Badge>
+  );
+}
+
+/** Every transaction the previous check-in this month had not seen. */
+function NewSince({ report, since, fmt }: { report: MonthlyReport; since: string; fmt: Format }) {
+  const { t } = useI18n();
+  const names = new Map(report.categories.map((c) => [c.id, c.name]));
+  const fresh = report.transactions.filter((x) => x.isNew);
+  return (
+    <Card className="print-block">
+      <CardHeader className="flex-row items-center justify-between">
+        <CardTitle>{t.report.fresh.title(fmt.longDate(since))}</CardTitle>
+        <NewBadge />
+      </CardHeader>
+      <CardContent>
+        <SimpleTable
+          head={[t.report.col.date, t.report.col.payee, t.report.col.category, t.report.col.amount]}
+          alignRight={[3]}
+          rows={fresh.map((x) => [
+            <span key="d" className="tnum font-mono text-muted-foreground">
+              {fmt.date(x.date)}
+            </span>,
+            x.payee ?? '—',
+            <span key="c" className="text-muted-foreground">
+              {(x.categoryId && names.get(x.categoryId)) || t.report.uncategorised}
+            </span>,
+            <span key="a" className={x.kind === 'income' ? 'text-success' : undefined}>
+              {fmt.cents(x.amount)}
+            </span>,
+          ])}
+        />
+      </CardContent>
+    </Card>
   );
 }
 
@@ -683,7 +803,14 @@ function Insights({
                   >
                     {style.icon}
                   </span>
-                  <span>{sentence}</span>
+                  <span>
+                    {sentence}
+                    {insight.isNew && (
+                      <span className="ml-2 inline-block align-middle">
+                        <NewBadge />
+                      </span>
+                    )}
+                  </span>
                 </>
               );
               return (
@@ -715,15 +842,18 @@ function BudgetTable({
   report,
   fmt,
   highlight,
+  onlyNew,
 }: {
   report: MonthlyReport;
   fmt: Format;
   highlight: string | null;
+  onlyNew: boolean;
 }) {
   const { t } = useI18n();
   const average = report.budgetSource === 'average';
   const byGroup = new Map<string, ReportCategory[]>();
   for (const c of report.categories) {
+    if (onlyNew && !c.isNew) continue;
     const list = byGroup.get(c.groupId) ?? [];
     list.push(c);
     byGroup.set(c.groupId, list);
@@ -756,68 +886,75 @@ function BudgetTable({
               </th>
             </tr>
           </thead>
-          {report.groups.map((g) => (
-            <tbody key={g.id} className="print-block">
-              <tr className="border-b bg-muted/25">
-                <th
-                  scope="rowgroup"
-                  className="px-3 pb-1.5 pt-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
-                >
-                  {g.name}
-                </th>
-                <td className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs text-muted-foreground">
-                  {fmt.money(g.reference)}
-                </td>
-                <td className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs font-medium">
-                  {fmt.money(g.spent)}
-                </td>
-                <td className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs text-muted-foreground">
-                  {fmt.money(g.reference - g.spent)}
-                </td>
-                <td colSpan={3} />
-              </tr>
-              {(byGroup.get(g.id) ?? []).map((c) => (
-                <tr
-                  key={c.id}
-                  id={`cat-${c.id}`}
-                  className={cn(
-                    'border-b transition-colors last:border-b-0',
-                    highlight === c.id && 'bg-accent',
-                  )}
-                >
-                  <td className="px-3 py-2 pl-5">{c.name}</td>
-                  <td className="tnum whitespace-nowrap px-3 py-2 text-right font-mono text-muted-foreground">
-                    {fmt.money(c.reference)}
+          {report.groups
+            .filter((g) => !onlyNew || byGroup.has(g.id))
+            .map((g) => (
+              <tbody key={g.id} className="print-block">
+                <tr className="border-b bg-muted/25">
+                  <th
+                    scope="rowgroup"
+                    className="px-3 pb-1.5 pt-3 text-left text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                  >
+                    {g.name}
+                  </th>
+                  <td className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs text-muted-foreground">
+                    {fmt.money(g.reference)}
                   </td>
-                  <td className="tnum whitespace-nowrap px-3 py-2 text-right font-mono font-medium">
-                    {fmt.money(c.spent)}
+                  <td className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs font-medium">
+                    {fmt.money(g.spent)}
                   </td>
-                  <td
+                  <td className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs text-muted-foreground">
+                    {fmt.money(g.reference - g.spent)}
+                  </td>
+                  <td colSpan={3} />
+                </tr>
+                {(byGroup.get(g.id) ?? []).map((c) => (
+                  <tr
+                    key={c.id}
+                    id={`cat-${c.id}`}
                     className={cn(
-                      'tnum whitespace-nowrap px-3 py-2 text-right font-mono',
-                      c.remaining < 0 ? 'text-destructive' : 'text-muted-foreground',
+                      'border-b transition-colors last:border-b-0',
+                      highlight === c.id && 'bg-accent',
                     )}
                   >
-                    {fmt.money(c.remaining)}
-                  </td>
-                  <td className="px-3 py-2">
-                    <BudgetMeter
-                      spent={c.spent}
-                      reference={c.reference}
-                      planByToday={report.closed ? null : c.expectedByNow}
-                      tone={c.status === 'over' ? 'destructive' : 'ink'}
-                    />
-                  </td>
-                  <td className="px-3 py-2">
-                    <Badge variant={CATEGORY_BADGE[c.status]}>{t.report.status[c.status]}</Badge>
-                  </td>
-                  <td className="hidden px-3 py-2 md:table-cell print:table-cell">
-                    <Sparkline values={c.series} className="ml-auto block" />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          ))}
+                    <td className="px-3 py-2 pl-5">
+                      <span className="flex items-center gap-2">
+                        {c.name}
+                        {c.isNew && <NewBadge />}
+                      </span>
+                    </td>
+                    <td className="tnum whitespace-nowrap px-3 py-2 text-right font-mono text-muted-foreground">
+                      {fmt.money(c.reference)}
+                    </td>
+                    <td className="tnum whitespace-nowrap px-3 py-2 text-right font-mono font-medium">
+                      {fmt.money(c.spent)}
+                    </td>
+                    <td
+                      className={cn(
+                        'tnum whitespace-nowrap px-3 py-2 text-right font-mono',
+                        c.remaining < 0 ? 'text-destructive' : 'text-muted-foreground',
+                      )}
+                    >
+                      {fmt.money(c.remaining)}
+                    </td>
+                    <td className="px-3 py-2">
+                      <BudgetMeter
+                        spent={c.spent}
+                        reference={c.reference}
+                        planByToday={report.closed ? null : c.expectedByNow}
+                        tone={c.status === 'over' ? 'destructive' : 'ink'}
+                      />
+                    </td>
+                    <td className="px-3 py-2">
+                      <Badge variant={CATEGORY_BADGE[c.status]}>{t.report.status[c.status]}</Badge>
+                    </td>
+                    <td className="hidden px-3 py-2 md:table-cell print:table-cell">
+                      <Sparkline values={c.series} className="ml-auto block" />
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            ))}
           <tfoot>
             {report.uncategorised.count > 0 && (
               <tr className="border-t">
@@ -1063,7 +1200,15 @@ function Recurring({ report, fmt }: { report: MonthlyReport; fmt: Format }) {
   );
 }
 
-function Largest({ report, fmt }: { report: MonthlyReport; fmt: Format }) {
+function Largest({
+  report,
+  fmt,
+  onlyNew,
+}: {
+  report: MonthlyReport;
+  fmt: Format;
+  onlyNew: boolean;
+}) {
   const { t } = useI18n();
   const names = new Map(report.categories.map((c) => [c.id, c.name]));
   return (
@@ -1083,16 +1228,21 @@ function Largest({ report, fmt }: { report: MonthlyReport; fmt: Format }) {
               t.report.col.amount,
             ]}
             alignRight={[3]}
-            rows={report.largest.map((x) => [
-              <span key="d" className="tnum font-mono text-muted-foreground">
-                {fmt.date(x.date)}
-              </span>,
-              x.payee ?? '—',
-              <span key="c" className="text-muted-foreground">
-                {(x.categoryId && names.get(x.categoryId)) || t.report.uncategorised}
-              </span>,
-              fmt.cents(-x.amount),
-            ])}
+            rows={report.largest
+              .filter((x) => !onlyNew || x.isNew)
+              .map((x) => [
+                <span key="d" className="tnum font-mono text-muted-foreground">
+                  {fmt.date(x.date)}
+                </span>,
+                <span key="p" className="flex items-center gap-2">
+                  {x.payee ?? '—'}
+                  {x.isNew && <NewBadge />}
+                </span>,
+                <span key="c" className="text-muted-foreground">
+                  {(x.categoryId && names.get(x.categoryId)) || t.report.uncategorised}
+                </span>,
+                fmt.cents(-x.amount),
+              ])}
           />
         )}
       </CardContent>

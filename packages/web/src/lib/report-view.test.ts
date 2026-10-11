@@ -1,6 +1,13 @@
-import type { MonthlyReport, ReportAccount } from '@bank-report/shared';
+import type { Checkin, MonthlyReport, ReportAccount } from '@bank-report/shared';
 import { describe, expect, it } from 'vitest';
-import { budgetStatus, monthFromHash, reportHash, staleAccounts } from './report-view.js';
+import {
+  addDecision,
+  budgetStatus,
+  monthFromHash,
+  reportHash,
+  splitCheckins,
+  staleAccounts,
+} from './report-view.js';
 
 function report(o: {
   spent: number;
@@ -136,5 +143,40 @@ describe('report hash', () => {
     expect(monthFromHash('#/report')).toBeNull();
     expect(monthFromHash('#/report/2026-13')).toBeNull();
     expect(monthFromHash('')).toBeNull();
+  });
+});
+
+describe('check-in helpers', () => {
+  const checkin = (id: number, heldOn: string): Checkin => ({
+    id,
+    month: heldOn.slice(0, 7),
+    heldOn,
+    notes: '',
+    decisions: [],
+    reviewedAt: null,
+  });
+
+  it("finds the report day's check-in, and the earlier ones newest first", () => {
+    const { current, earlier } = splitCheckins(
+      [checkin(1, '2026-10-01'), checkin(2, '2026-10-05'), checkin(3, '2026-10-11')],
+      '2026-10-11',
+    );
+    expect(current?.id).toBe(3);
+    expect(earlier.map((c) => c.id)).toEqual([2, 1]);
+  });
+
+  it('has no current check-in until one is started on the report day', () => {
+    const { current, earlier } = splitCheckins([checkin(1, '2026-10-05')], '2026-10-11');
+    expect(current).toBeNull();
+    expect(earlier).toHaveLength(1);
+  });
+
+  it('adds a trimmed decision with a fresh id, and ignores an empty one', () => {
+    const one = addDecision([], '  Cancel the gym  ');
+    expect(one).toHaveLength(1);
+    expect(one[0]).toMatchObject({ text: 'Cancel the gym', done: false, carriedFrom: null });
+    const two = addDecision(one, 'Call the bank');
+    expect(two[1]!.id).not.toBe(two[0]!.id);
+    expect(addDecision(one, '   ')).toBe(one);
   });
 });

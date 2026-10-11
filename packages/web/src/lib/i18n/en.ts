@@ -562,6 +562,43 @@ export const en = {
       month: 'Month',
     },
     byGroup: 'By group',
+    checkin: {
+      title: 'Our notes',
+      start: 'Start check-in',
+      startHint:
+        'Starting one keeps a note of what you see today, so the next check-in can mark what is new.',
+      pending: 'Still open from last time',
+      carried: 'carried over',
+      decisions: 'Decisions',
+      noDecisions: 'No decisions yet.',
+      decisionPlaceholder: 'What did you agree to do?',
+      add: 'Add',
+      remove: (text: string) => `Remove “${text}”`,
+      notes: 'Notes',
+      notesPlaceholder: 'What stood out, and what you talked about',
+      saving: 'Saving…',
+      saved: 'Saved',
+      saveFailed: 'Could not save. Try again.',
+      markReviewed: 'Mark as reviewed',
+      reviewedOn: (date: string) => `Reviewed together on ${date}`,
+      reopen: 'Reopen',
+      held: (date: string) => `Check-in of ${date}`,
+      earlier: 'Earlier this month',
+      none: 'No check-in yet this month.',
+      open: 'not reviewed',
+    },
+    fresh: {
+      badge: 'New',
+      since: (date: string, count: number) =>
+        count === 0
+          ? `Nothing new since the check-in on ${date}`
+          : count === 1
+            ? `1 new transaction since the check-in on ${date}`
+            : `${count} new transactions since the check-in on ${date}`,
+      title: (date: string) => `New since ${date}`,
+      onlyNew: 'Only what is new',
+      noneNew: 'Nothing new here since the last check-in.',
+    },
     insight: {
       category_over: (p: InsightParams, f: InsightFormat) =>
         `${str(p.category)} is ${f.money(num(p.over))} over budget (${f.money(num(p.spent))} of ${f.money(num(p.reference))}).`,

@@ -1,6 +1,9 @@
 import type {
   AuthStatus,
   BackupsResponse,
+  Checkin,
+  CheckinDecision,
+  CheckinList,
   ColumnMap,
   FileGrid,
   MonthlyReport,
@@ -192,6 +195,16 @@ export const api = {
 
   getReport: (month: string, refresh = false) =>
     request<MonthlyReport>(`/api/report/${month}${refresh ? '?refresh=1' : ''}`),
+
+  listCheckins: (month: string) => request<CheckinList>(`/api/report/${month}/checkins`),
+
+  startCheckin: (month: string) =>
+    request<Checkin>(`/api/report/${month}/checkins`, { method: 'POST' }),
+
+  updateCheckin: (
+    id: number,
+    patch: { notes?: string; decisions?: readonly CheckinDecision[]; reviewed?: boolean },
+  ) => request<Checkin>(`/api/checkins/${id}`, { method: 'PUT', body: JSON.stringify(patch) }),
 
   listBackups: () => request<BackupsResponse>('/api/backups'),
 

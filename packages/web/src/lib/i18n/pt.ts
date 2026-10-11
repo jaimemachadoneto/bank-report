@@ -558,6 +558,43 @@ export const pt: Messages = {
       month: 'Mês',
     },
     byGroup: 'Por grupo',
+    checkin: {
+      title: 'As nossas notas',
+      start: 'Começar revisão',
+      startHint:
+        'Ao começar, fica guardado o que veem hoje, para a próxima revisão marcar o que é novo.',
+      pending: 'Em aberto da última vez',
+      carried: 'transitada',
+      decisions: 'Decisões',
+      noDecisions: 'Ainda sem decisões.',
+      decisionPlaceholder: 'O que combinaram fazer?',
+      add: 'Adicionar',
+      remove: (text: string) => `Remover “${text}”`,
+      notes: 'Notas',
+      notesPlaceholder: 'O que se destacou e o que conversaram',
+      saving: 'A guardar…',
+      saved: 'Guardado',
+      saveFailed: 'Não foi possível guardar. Tente de novo.',
+      markReviewed: 'Marcar como revista',
+      reviewedOn: (date: string) => `Revista em conjunto a ${date}`,
+      reopen: 'Reabrir',
+      held: (date: string) => `Revisão de ${date}`,
+      earlier: 'Antes este mês',
+      none: 'Ainda sem revisões este mês.',
+      open: 'por rever',
+    },
+    fresh: {
+      badge: 'Novo',
+      since: (date: string, count: number) =>
+        count === 0
+          ? `Nada de novo desde a revisão de ${date}`
+          : count === 1
+            ? `1 movimento novo desde a revisão de ${date}`
+            : `${count} movimentos novos desde a revisão de ${date}`,
+      title: (date: string) => `Novo desde ${date}`,
+      onlyNew: 'Só o que é novo',
+      noneNew: 'Nada de novo aqui desde a última revisão.',
+    },
     insight: {
       category_over: (p: InsightParams, f: InsightFormat) =>
         `${str(p.category)} está ${f.money(num(p.over))} acima do orçamento (${f.money(num(p.spent))} de ${f.money(num(p.reference))}).`,
