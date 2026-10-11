@@ -590,3 +590,62 @@ describe('buildMonthlyReport', () => {
     expect(report.budgetSource).toBe('average');
   });
 });
+
+describe('buildMonthlyReport, against the check-in day', () => {
+  // Actual's budget totals the whole calendar month. A check-in held on the
+  // 11th, or looked at again later as of the 11th, must not count what was
+  // booked after that day: the headline, the categories and the pace would
+  // otherwise describe two different months.
+  it('leaves out of every total what was booked after the check-in day', () => {
+    const ledger = [
+      ...history('2026-09', 6),
+      ...steadyMonth('2026-10'), // the whole of October, groceries on the 12th included
+    ];
+    const report = buildMonthlyReport(input({ month: '2026-10', asOf: '2026-10-11', ledger }));
+    const groceries = report.categories.find((c) => c.id === 'groceries')!;
+
+    // Rent on the 1st, groceries on the 5th, streaming on the 10th.
+    expect(report.headline.current.spending).toBe(80000 + 10000 + 1299);
+    expect(report.headline.current.income).toBe(0);
+    expect(groceries.spent).toBe(10000);
+    expect(report.pace[10]!.actual).toBe(report.headline.current.spending);
+    expect(report.discrepancies).toEqual([]);
+  });
+
+  it('does not warn about a bill already paid in full when a typical month pays it then too', () => {
+    const ledger = [
+      ...history('2026-09', 6),
+      ...steadyMonth('2026-10').filter((t) => t.date <= '2026-10-11'),
+    ];
+    const report = buildMonthlyReport(input({ month: '2026-10', asOf: '2026-10-11', ledger }));
+    const rent = report.categories.find((c) => c.id === 'rent')!;
+
+    expect(rent.spent).toBe(rent.reference);
+    expect(rent.status).toBe('ok');
+    expect(report.insights.find((i) => i.key === 'category_near:rent')).toBeUndefined();
+  });
+
+  it('calls a category spent exactly to its budget in a closed month on track, not nearly used', () => {
+    const report = buildMonthlyReport(
+      input({ month: '2026-09', asOf: '2026-09-30', ledger: history('2026-09', 7) }),
+    );
+    const rent = report.categories.find((c) => c.id === 'rent')!;
+
+    expect(rent.spent).toBe(rent.reference);
+    expect(rent.status).toBe('ok');
+  });
+
+  it('compares a closed month with the whole of the month before', () => {
+    const ledger = [
+      ...history('2026-01', 6),
+      // A bill on the 30th of January, after the last day February has.
+      txn({ date: '2026-01-30', amount: -5000, payeeName: 'Late', categoryId: 'utilities' }),
+      ...steadyMonth('2026-02'),
+    ];
+    const report = buildMonthlyReport(input({ month: '2026-02', asOf: '2026-02-28', ledger }));
+
+    expect(report.closed).toBe(true);
+    expect(report.headline.lastMonthSameDay.spending).toBe(127299 + 5000);
+    expect(report.headline.lastMonthSameDay.partial).toBe(false);
+  });
+});
