@@ -1,32 +1,17 @@
 @import 'tailwindcss';
+/*
+ * The shared design, Ink & Signal: colours, radius and fonts from devbase
+ * design/tokens.json. Do not edit the two files in styles/. Run
+ * `base design sync bank-report` instead.
+ */
+@import './styles/tokens.css';
+@import './styles/theme.css';
 
 /*
- * A near-neutral palette with a single near-black accent. Colour is reserved
- * for meaning: amber asks for attention, red reports failure, green marks money
- * coming in. Everything else is greyscale, so the data carries the page.
+ * The type scale of this app. It is denser than Tailwind's default because
+ * the screens are tables of amounts; the fonts and colours stay the shared ones.
  */
 @theme {
-  --color-canvas: oklch(0.994 0 0);
-  --color-surface: oklch(1 0 0);
-  --color-raised: oklch(0.976 0.001 260);
-  --color-line: oklch(0.922 0.002 260);
-  --color-line-strong: oklch(0.865 0.003 260);
-
-  --color-fg: oklch(0.24 0.006 260);
-  --color-fg-muted: oklch(0.5 0.006 260);
-  --color-fg-subtle: oklch(0.64 0.005 260);
-
-  --color-accent: oklch(0.26 0.008 260);
-  --color-accent-hover: oklch(0.34 0.008 260);
-  --color-accent-fg: oklch(0.99 0 0);
-
-  --color-focus: oklch(0.58 0.15 250);
-  --color-warn: oklch(0.62 0.12 68);
-  --color-warn-soft: oklch(0.96 0.03 78);
-  --color-danger: oklch(0.55 0.18 25);
-  --color-danger-soft: oklch(0.96 0.02 25);
-  --color-success: oklch(0.5 0.12 155);
-
   --text-2xs: 0.6875rem;
   --text-2xs--line-height: 1rem;
   --text-xs: 0.75rem;
@@ -41,87 +26,42 @@
   --text-xl--line-height: 1.75rem;
   --text-2xl: 1.75rem;
   --text-2xl--line-height: 2.125rem;
-
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-
-  --font-sans:
-    Inter, ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --text-3xl: 2.25rem;
+  --text-3xl--line-height: 2.5rem;
 }
 
-@theme static {
-  /*
-   * Chart series. A categorical palette validated for colour-vision
-   * deficiency as an ordered set, light and dark stepped separately. Colour
-   * here carries identity only; status keeps warn/danger/success above.
-   *
-   * `static`, because the charts reach these through var() in inline styles
-   * that Tailwind cannot see, and it drops theme values no class uses.
-   */
-  --color-series-1: #2a78d6;
-  --color-series-2: #eb6834;
-  --color-series-3: #1baf7a;
-  --color-series-4: #eda100;
-  --color-series-5: #e87ba4;
-  --color-series-6: #008300;
-  --color-series-7: #4a3aa7;
-  --color-series-8: #e34948;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --color-canvas: oklch(0.165 0.004 260);
-    --color-surface: oklch(0.195 0.005 260);
-    --color-raised: oklch(0.225 0.005 260);
-    --color-line: oklch(0.275 0.006 260);
-    --color-line-strong: oklch(0.34 0.007 260);
-
-    --color-fg: oklch(0.955 0.002 260);
-    --color-fg-muted: oklch(0.7 0.006 260);
-    --color-fg-subtle: oklch(0.56 0.006 260);
-
-    --color-accent: oklch(0.95 0.002 260);
-    --color-accent-hover: oklch(0.87 0.003 260);
-    --color-accent-fg: oklch(0.18 0.005 260);
-
-    --color-focus: oklch(0.68 0.14 250);
-    --color-warn: oklch(0.78 0.12 72);
-    --color-warn-soft: oklch(0.28 0.045 70);
-    --color-danger: oklch(0.68 0.16 25);
-    --color-danger-soft: oklch(0.27 0.05 25);
-    --color-success: oklch(0.72 0.13 155);
-
-    --color-series-1: #3987e5;
-    --color-series-2: #d95926;
-    --color-series-3: #199e70;
-    --color-series-4: #c98500;
-    --color-series-5: #d55181;
-    --color-series-6: #008300;
-    --color-series-7: #9085e9;
-    --color-series-8: #e66767;
+@layer base {
+  * {
+    @apply border-border;
   }
-}
 
-html {
-  color-scheme: light dark;
-  -webkit-text-size-adjust: 100%;
-}
+  html {
+    -webkit-text-size-adjust: 100%;
+  }
 
-body {
-  background-color: var(--color-canvas);
-  color: var(--color-fg);
-  font-family: var(--font-sans);
-  font-size: var(--text-base);
-  line-height: var(--text-base--line-height);
-  -webkit-font-smoothing: antialiased;
-  text-rendering: optimizeLegibility;
-}
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-size: var(--text-base);
+    line-height: var(--text-base--line-height);
+    text-rendering: optimizeLegibility;
+  }
 
-html,
-body,
-#root {
-  min-height: 100%;
+  html,
+  body,
+  #root {
+    min-height: 100%;
+  }
+
+  /* One focus treatment everywhere, keyboard-only. */
+  :focus-visible {
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  ::selection {
+    background: color-mix(in oklab, var(--primary) 22%, transparent);
+  }
 }
 
 /* Amounts and dates must not reflow as digits change. */
@@ -130,50 +70,56 @@ body,
   font-feature-settings: 'tnum' 1;
 }
 
-/* One focus treatment everywhere, keyboard-only. */
-:focus-visible {
-  outline: 2px solid var(--color-focus);
-  outline-offset: 2px;
-  border-radius: var(--radius-sm);
-}
-
-::selection {
-  background: color-mix(in oklch, var(--color-focus) 26%, transparent);
-}
-
 /*
  * Reduced motion.
  *
  * Everything driven by Motion is already covered by `MotionConfig
  * reducedMotion="user"` in main.tsx, which drops transform and layout
- * animations while leaving opacity alone. This is the other half: the two
+ * animations while leaving opacity alone. This is the other half: the
  * Tailwind animation utilities, which CSS owns and React does not see.
  *
- * Colour transitions stay. A hover that changes colour over 100ms is not motion
- * and removing it would make the UI feel broken rather than calm.
+ * Colour transitions stay. A hover that changes colour over 100ms is not
+ * motion. The spinner keeps spinning: it is the only signal that a push or
+ * an upload is still running, and a frozen spinner reads as a hang.
  */
 @media (prefers-reduced-motion: reduce) {
-  /* Skeletons stop breathing and simply sit there as placeholders. */
   .animate-pulse {
     animation: none;
   }
 
-  /*
-   * The spinner keeps spinning, deliberately. It is 14px, it does not travel,
-   * and it is the only signal that a push or an upload is still running —
-   * freezing it would turn "working" into "hung". The preference asks for less
-   * gratuitous movement, not for less feedback.
-   */
-
-  /*
-   * Insurance for anything added later: transitions stay, but only on
-   * properties that are not movement.
-   */
   *,
   ::before,
   ::after {
     transition-property:
       color, background-color, border-color, text-decoration-color, fill, stroke, opacity,
       box-shadow;
+  }
+}
+
+/*
+ * Print: the report on A4. main.tsx switches the page to the light colours
+ * before the browser prints, so ink stays dark on paper in either mode.
+ * `print:hidden` removes the controls; these rules keep each block whole.
+ */
+@page {
+  size: A4;
+  margin: 12mm 12mm 14mm;
+}
+
+@media print {
+  html,
+  body {
+    background: var(--background);
+    font-size: 9.5pt;
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
+
+  .print-block {
+    break-inside: avoid;
+  }
+
+  .print-break {
+    break-before: page;
   }
 }

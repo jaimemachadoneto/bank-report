@@ -15,3 +15,7 @@ blobs
 .devenv
 .direnv
 devenv
+
+# Generated from devbase design/tokens.json by `base design sync`: never hand-edited.
+packages/web/src/styles/tokens.css
+packages/web/src/styles/theme.css

@@ -34,7 +34,7 @@ export function TransferNotes({
   return (
     <section>
       <SectionHeading>{t.transfers.title}</SectionHeading>
-      <p className="mt-1 text-xs text-fg-subtle">{t.transfers.intro}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{t.transfers.intro}</p>
 
       <ul className="mt-3 space-y-3">
         {transfers.map((transfer) => {
@@ -42,11 +42,14 @@ export function TransferNotes({
           if (!row) return null;
 
           return (
-            <li key={transfer.rowId} className="rounded-md border border-line px-3 py-2.5 text-sm">
+            <li
+              key={transfer.rowId}
+              className="rounded-md border border-border px-3 py-2.5 text-sm"
+            >
               <div className="flex items-baseline justify-between gap-3">
-                <span className="min-w-0 truncate font-medium text-fg">
+                <span className="min-w-0 truncate font-medium text-foreground">
                   {row.conceptRaw}{' '}
-                  <span className="font-normal text-fg-muted">
+                  <span className="font-normal text-muted-foreground">
                     {t.transfers.toAccount(transfer.counterpartAccountName)}
                   </span>
                 </span>
@@ -55,7 +58,7 @@ export function TransferNotes({
                 </span>
               </div>
 
-              <p className="mt-1 text-xs text-fg-muted">
+              <p className="mt-1 text-xs text-muted-foreground">
                 {transfer.counterpartRowId === null
                   ? t.transfers.waiting(transfer.counterpartAccountName)
                   : t.transfers.pairedWith(
@@ -78,7 +81,7 @@ export function TransferNotes({
                   <Status tone="success">
                     {t.transfers.linked}
                     {transfer.linkedAt !== null && (
-                      <span className="ml-1 text-fg-subtle">
+                      <span className="ml-1 text-muted-foreground">
                         {t.transfers.linkedOn(formatInstant(transfer.linkedAt, t.locale))}
                       </span>
                     )}
@@ -87,11 +90,11 @@ export function TransferNotes({
               )}
 
               {transfer.linkState === 'not_in_actual' && (
-                <p className="mt-2 text-xs text-fg-subtle">{t.transfers.willLink}</p>
+                <p className="mt-2 text-xs text-muted-foreground">{t.transfers.willLink}</p>
               )}
 
               {transfer.linkState === 'linkable' && (
-                <div className="mt-2.5 border-t border-line pt-2">
+                <div className="mt-2.5 border-t border-border pt-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <Button
                       size="sm"
@@ -102,7 +105,7 @@ export function TransferNotes({
                       {busyRowId === transfer.rowId ? t.transfers.linking : t.transfers.link}
                     </Button>
                   </div>
-                  <p className="mt-1.5 text-xs text-fg-subtle">{t.transfers.linkHint}</p>
+                  <p className="mt-1.5 text-xs text-muted-foreground">{t.transfers.linkHint}</p>
                 </div>
               )}
 
@@ -112,16 +115,16 @@ export function TransferNotes({
                 link, so Actual has to make one.
               */}
               {transfer.linkState === 'no_counterpart' && transfer.token !== '' && (
-                <div className="mt-2.5 border-t border-line pt-2">
-                  <p className="text-2xs font-medium uppercase tracking-[0.07em] text-fg-subtle">
+                <div className="mt-2.5 border-t border-border pt-2">
+                  <p className="text-2xs font-medium uppercase tracking-[0.07em] text-muted-foreground">
                     {t.transfers.ruleTitle}
                   </p>
-                  <p className="mt-1.5 text-xs text-fg">
+                  <p className="mt-1.5 text-xs text-foreground">
                     {t.transfers.ruleCondition(transfer.token)}
                     <br />
                     {t.transfers.ruleAction(transfer.counterpartAccountName)}
                   </p>
-                  <p className="mt-1 text-xs text-fg-subtle">{t.transfers.ruleWhy}</p>
+                  <p className="mt-1 text-xs text-muted-foreground">{t.transfers.ruleWhy}</p>
                 </div>
               )}
             </li>

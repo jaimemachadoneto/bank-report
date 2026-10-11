@@ -61,16 +61,16 @@ export function DropOverlay({ visible }: { visible: boolean }) {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.15 }}
-          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-canvas/70 backdrop-blur-[2px]"
+          className="pointer-events-none fixed inset-0 z-50 flex items-center justify-center bg-background/70 backdrop-blur-[2px]"
         >
           <motion.div
             initial={{ scale: 0.98 }}
             animate={{ scale: 1 }}
             exit={{ scale: 0.98 }}
-            className="rounded-lg border border-dashed border-fg-subtle bg-surface px-8 py-6 text-center shadow-[0_8px_32px_-8px_rgba(0,0,0,0.2)]"
+            className="rounded-lg border border-dashed border-muted-foreground bg-card px-8 py-6 text-center shadow-[0_8px_32px_-8px_rgba(0,0,0,0.2)]"
           >
-            <p className="text-sm font-semibold text-fg">{t.inbox.dropOverlayTitle}</p>
-            <p className="mt-0.5 text-xs text-fg-muted">{t.inbox.dropOverlayBody}</p>
+            <p className="text-sm font-semibold text-foreground">{t.inbox.dropOverlayTitle}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{t.inbox.dropOverlayBody}</p>
           </motion.div>
         </motion.div>
       )}

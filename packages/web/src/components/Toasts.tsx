@@ -97,22 +97,24 @@ function ToastViewport({
             // An error is assertive enough to interrupt; a success is not.
             role={toast.tone === 'danger' ? 'alert' : 'status'}
             className={`pointer-events-auto w-full rounded-md border px-3 py-2.5 shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.18)] ${
-              toast.tone === 'danger' ? 'border-danger/35 bg-danger-soft' : 'border-line bg-surface'
+              toast.tone === 'danger'
+                ? 'border-destructive/35 bg-destructive/10'
+                : 'border-border bg-card'
             }`}
           >
             <div className="flex items-start gap-2.5">
               <span
                 aria-hidden
                 className={`mt-1.5 size-1.5 shrink-0 rounded-full ${
-                  toast.tone === 'danger' ? 'bg-danger' : 'bg-success'
+                  toast.tone === 'danger' ? 'bg-destructive' : 'bg-success'
                 }`}
               />
-              <div className="min-w-0 flex-1 text-sm text-fg">{toast.message}</div>
+              <div className="min-w-0 flex-1 text-sm text-foreground">{toast.message}</div>
               <button
                 type="button"
                 onClick={() => onDismiss(toast.id)}
                 aria-label={t.app.dismiss}
-                className="-mr-1 -mt-0.5 shrink-0 rounded-sm px-1.5 py-0.5 text-xs text-fg-subtle transition-colors hover:text-fg"
+                className="-mr-1 -mt-0.5 shrink-0 rounded-sm px-1.5 py-0.5 text-xs text-muted-foreground transition-colors hover:text-foreground"
               >
                 ×
               </button>

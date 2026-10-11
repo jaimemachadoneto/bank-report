@@ -429,6 +429,7 @@ export const es: Messages = {
           : `Actual no tiene importes presupuestados para este mes, así que cada categoría se compara con su media de ${months === 1 ? 'el último mes completo' : `los últimos ${months} meses completos`}.`,
     },
     sections: {
+      totals: 'Ingresos y gastos',
       insights: 'Lo más destacado',
       budget: 'Presupuesto vs real',
       whereItWent: 'En qué se fue',
@@ -493,6 +494,74 @@ export const es: Messages = {
     offBudget: 'fuera de presupuesto',
     showMore: 'Ver vistas de 12 meses',
     showLess: 'Ocultar vistas de 12 meses',
+    print: 'Imprimir',
+    printTitle: (month: string) => `Informe mensual · ${month}`,
+    asOf: (date: string) => `A ${date}`,
+    printed: (date: string) => `Impreso el ${date}`,
+    mode: {
+      running: (day: number, total: number) => `Mes en curso · día ${day} de ${total}`,
+      closed: 'Mes cerrado',
+    },
+    budgetStatus: {
+      title: 'Estado del presupuesto',
+      spentOf: (amount: string) => `gastado de ${amount} presupuestados`,
+      spentOfAverage: (amount: string) => `gastado de ${amount}, tu mes medio`,
+      planByToday: 'Plan a hoy',
+      verdict: {
+        on_plan: 'Según el plan',
+        ahead: 'Por encima del plan',
+        under: 'Por debajo del plan',
+        over: 'Presupuesto superado',
+        no_budget: 'Sin presupuesto',
+      },
+      vsPlanMore: (amount: string) => `${amount} más que el plan a hoy`,
+      vsPlanLess: (amount: string) => `${amount} menos que el plan a hoy`,
+      left: 'Queda por gastar',
+      perDay: (amount: string, days: number) =>
+        days === 1 ? `${amount} para el último día` : `${amount} al día durante ${days} días`,
+      overBy: 'Por encima del presupuesto en',
+      projected: 'Previsión de cierre',
+      projectedOver: (amount: string) => `${amount} por encima del presupuesto`,
+      projectedUnder: (amount: string) => `${amount} por debajo del presupuesto`,
+      finishedUnder: 'Cerró por debajo del presupuesto en',
+      savingsRate: 'Tasa de ahorro',
+      noRate: 'aún sin ingresos',
+    },
+    kpi: {
+      income: 'Ingresos',
+      spending: 'Gastos',
+      net: 'Ahorrado',
+      vsLastMonth: 'vs mes anterior',
+      vsSameDay: 'vs mismo día del mes anterior',
+      vsAverage: 'vs media',
+    },
+    staleAccounts: (n: number) =>
+      n === 1
+        ? 'A 1 cuenta le pueden faltar extractos'
+        : `A ${n} cuentas les pueden faltar extractos`,
+    col: {
+      category: 'Categoría',
+      budgeted: 'Presupuestado',
+      average: 'Media',
+      spent: 'Gastado',
+      left: 'Queda',
+      progress: 'Progreso',
+      status: 'Estado',
+      trend: '12 meses',
+      payee: 'Beneficiario',
+      total: 'Total',
+      lastMonth: 'Mes anterior',
+      date: 'Fecha',
+      amount: 'Importe',
+      usual: 'Habitual',
+      thisMonth: 'Este mes',
+      account: 'Cuenta',
+      start: 'Inicio de mes',
+      end: 'Ahora',
+      change: 'Cambio',
+      month: 'Mes',
+    },
+    byGroup: 'Por grupo',
     insight: {
       category_over: (p: InsightParams, f: InsightFormat) =>
         `${str(p.category)} supera el presupuesto en ${f.money(num(p.over))} (${f.money(num(p.spent))} de ${f.money(num(p.reference))}).`,
@@ -515,7 +584,9 @@ export const es: Messages = {
       income_down: (p: InsightParams, f: InsightFormat) =>
         `Los ingresos fueron un ${num(p.share)}% inferiores a la media (${f.money(num(p.income))} vs ${f.money(num(p.average))}).`,
       uncategorised: (p: InsightParams, f: InsightFormat) =>
-        `${num(p.count)} movimientos (${f.money(num(p.amount))}) aún no tienen categoría. Clasifícalos en Actual para que los totales estén completos.`,
+        num(p.count) === 1
+          ? `1 movimiento (${f.money(num(p.amount))}) aún no tiene categoría. Clasifícalo en Actual para que los totales estén completos.`
+          : `${num(p.count)} movimientos (${f.money(num(p.amount))}) aún no tienen categoría. Clasifícalos en Actual para que los totales estén completos.`,
       best_savings_rate: (p: InsightParams) =>
         `La mejor tasa de ahorro en ${num(p.months)} meses: ${num(p.share)}%.`,
       under_budget: (p: InsightParams, f: InsightFormat) =>

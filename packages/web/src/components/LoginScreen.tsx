@@ -23,7 +23,7 @@ export function LoginScreen({
     <div className="flex min-h-dvh items-center justify-center px-4">
       <form onSubmit={submit} className="w-full max-w-xs">
         <h1 className="text-lg font-semibold tracking-tight">{t.app.name}</h1>
-        <p className="mt-1 text-sm text-fg-muted">{t.login.subtitle}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{t.login.subtitle}</p>
 
         <label htmlFor="password" className="sr-only">
           {t.login.password}
@@ -37,7 +37,7 @@ export function LoginScreen({
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder={t.login.password}
-          className="mt-5 h-9 w-full rounded-md border border-line-strong bg-surface px-3 text-sm text-fg"
+          className="mt-5 h-9 w-full rounded-md border border-input bg-card px-3 text-sm text-foreground"
         />
 
         <Button

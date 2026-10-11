@@ -82,7 +82,7 @@ export function LayoutPicker({ fileId }: { fileId: number }) {
         trailing={
           <a
             href={api.rawFileUrl(fileId)}
-            className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium text-fg-muted transition-colors hover:bg-raised hover:text-fg"
+            className="inline-flex h-7 items-center rounded-md px-2.5 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             {t.layout.downloadOriginal}
           </a>
@@ -91,13 +91,13 @@ export function LayoutPicker({ fileId }: { fileId: number }) {
         {t.layout.title}
       </SectionHeading>
 
-      <p className="mt-3 max-w-prose text-sm text-fg-muted">{t.layout.body}</p>
-      <p className="mt-1 text-xs text-fg-subtle">{t.layout.sheet(grid.data.sheetName)}</p>
+      <p className="mt-3 max-w-prose text-sm text-muted-foreground">{t.layout.body}</p>
+      <p className="mt-1 text-xs text-muted-foreground">{t.layout.sheet(grid.data.sheetName)}</p>
 
-      <div className="mt-4 overflow-x-auto rounded-md border border-line">
+      <div className="mt-4 overflow-x-auto rounded-md border border-border">
         <table className="w-full border-collapse text-xs">
           <thead>
-            <tr className="border-b border-line bg-raised/50">
+            <tr className="border-b border-border bg-muted/50">
               {Array.from({ length: columnCount }, (_, column) => (
                 <th key={column} className="p-1.5 text-left align-top font-normal">
                   <label className="sr-only" htmlFor={`role-${column}`}>
@@ -107,7 +107,7 @@ export function LayoutPicker({ fileId }: { fileId: number }) {
                     id={`role-${column}`}
                     value={roleOf(column) ?? ''}
                     onChange={(e) => setRole(column, (e.target.value || null) as Role | null)}
-                    className="w-full min-w-24 cursor-pointer rounded-sm border border-line-strong bg-surface px-1.5 py-1 text-xs text-fg"
+                    className="w-full min-w-24 cursor-pointer rounded-sm border border-input bg-card px-1.5 py-1 text-xs text-foreground"
                   >
                     <option value="">{t.layout.unused}</option>
                     {ROLES.map((role) => (
@@ -124,15 +124,15 @@ export function LayoutPicker({ fileId }: { fileId: number }) {
             {grid.data.rows.map((row, index) => (
               <tr
                 key={index}
-                className={`border-b border-line/60 last:border-0 ${
-                  index === grid.data!.headerRow ? 'bg-raised/40 font-medium text-fg' : ''
+                className={`border-b border-border/60 last:border-0 ${
+                  index === grid.data!.headerRow ? 'bg-muted/40 font-medium text-foreground' : ''
                 }`}
               >
                 {Array.from({ length: columnCount }, (_, column) => (
                   <td
                     key={column}
                     className={`max-w-48 truncate px-1.5 py-1 align-top ${
-                      roleOf(column) ? 'text-fg' : 'text-fg-subtle'
+                      roleOf(column) ? 'text-foreground' : 'text-muted-foreground'
                     }`}
                   >
                     {row[column] ?? ''}
@@ -144,10 +144,12 @@ export function LayoutPicker({ fileId }: { fileId: number }) {
         </table>
       </div>
 
-      {grid.data.truncated && <p className="mt-2 text-xs text-fg-subtle">{t.layout.truncated}</p>}
+      {grid.data.truncated && (
+        <p className="mt-2 text-xs text-muted-foreground">{t.layout.truncated}</p>
+      )}
 
       <div className="mt-5 max-w-sm">
-        <label htmlFor="layout-label" className="text-xs font-medium text-fg">
+        <label htmlFor="layout-label" className="text-xs font-medium text-foreground">
           {t.layout.labelLabel}
         </label>
         <input
@@ -155,9 +157,9 @@ export function LayoutPicker({ fileId }: { fileId: number }) {
           value={label}
           onChange={(e) => setLabel(e.target.value)}
           maxLength={120}
-          className="mt-1.5 w-full rounded-md border border-line-strong bg-surface px-2.5 py-1.5 text-sm text-fg"
+          className="mt-1.5 w-full rounded-md border border-input bg-card px-2.5 py-1.5 text-sm text-foreground"
         />
-        <p className="mt-1 text-xs text-fg-subtle">{t.layout.labelHint}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{t.layout.labelHint}</p>
       </div>
 
       {!usable && (

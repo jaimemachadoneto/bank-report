@@ -1,0 +1,4 @@
+# The shared design files this project uses: <file in devbase design/dist> <path here>.
+# Refresh them with `base design sync bank-report`, then commit them.
+tokens.css packages/web/src/styles/tokens.css
+theme.css packages/web/src/styles/theme.css

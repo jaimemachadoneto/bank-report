@@ -1063,7 +1063,18 @@ app talks to at all**, and `ACTUAL_PASSWORD` the only third-party credential it 
 
 ## Monthly review (M9)
 
-**Status: planned, not started.**
+**Status: M9a–M9c landed, and the print stylesheet of M9d.** The check-in notes and the
+"new since last check-in" badges (the `checkins` migration) are not built yet: the server
+passes `seen: null`, so nothing is marked new.
+
+The screen follows the shared design of devbase (Ink & Signal: `design/tokens.json`, listed
+in `.base-design`). A running month reads as a check-in: a budget status card with the spend
+against the plan by today, what is left per day and where the month is heading. A month that
+has ended reads as its close. `#/report/YYYY-MM` opens a month directly, and **Print** gives
+it as an A4 record through the browser's own print, always in the light colours. The charts
+are static SVG with a fixed viewBox, so they print exactly as they show; the category group
+palette and the donut were dropped for single-ink bars, because the design keeps colour for
+status.
 
 ### Why it belongs in this app
 

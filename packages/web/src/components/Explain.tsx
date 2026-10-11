@@ -116,7 +116,7 @@ export function Explain({
           setPinned((p) => !p);
           setOpen(true);
         }}
-        className="cursor-help text-left decoration-fg-subtle decoration-dotted underline-offset-[3px] transition-colors hover:underline focus-visible:underline"
+        className="cursor-help text-left decoration-muted-foreground decoration-dotted underline-offset-[3px] transition-colors hover:underline focus-visible:underline"
       >
         {label}
       </button>
@@ -130,7 +130,9 @@ export function Explain({
             setOpen(false);
           }}
         >
-          <div className="space-y-2 pb-2 text-sm leading-relaxed text-fg-muted">{children}</div>
+          <div className="space-y-2 pb-2 text-sm leading-relaxed text-muted-foreground">
+            {children}
+          </div>
         </Sheet>
       )}
 
@@ -147,10 +149,10 @@ export function Explain({
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.12 }}
                 style={{ top: position.top, left: position.left, width: PANEL_WIDTH }}
-                className="fixed z-50 rounded-lg border border-line bg-surface p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.18)]"
+                className="fixed z-50 rounded-lg border border-border bg-card p-3 text-left shadow-[0_1px_2px_rgba(0,0,0,0.04),0_8px_24px_-8px_rgba(0,0,0,0.18)]"
               >
-                <p className="text-xs font-semibold text-fg">{title}</p>
-                <div className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-fg-muted">
+                <p className="text-xs font-semibold text-foreground">{title}</p>
+                <div className="mt-1.5 space-y-1.5 text-xs leading-relaxed text-muted-foreground">
                   {children}
                 </div>
               </motion.div>

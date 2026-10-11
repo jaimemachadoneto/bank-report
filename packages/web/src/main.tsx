@@ -6,6 +6,9 @@ import { App } from './App.js';
 import { ToastProvider } from './components/Toasts.js';
 import { ApiError } from './lib/api.js';
 import { I18nProvider } from './lib/i18n/I18nProvider.js';
+import '@fontsource-variable/ibm-plex-sans';
+import '@fontsource/ibm-plex-mono/400.css';
+import '@fontsource/ibm-plex-mono/500.css';
 import './index.css';
 
 /**
@@ -23,6 +26,21 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { refetchOnWindowFocus: false, staleTime: 5_000 } },
   queryCache: new QueryCache({ onError: onUnauthorized }),
   mutationCache: new MutationCache({ onError: onUnauthorized }),
+});
+
+/*
+ * Paper is white. tokens.css follows the system colour scheme unless <html>
+ * has the class `light`, so the page takes the light colours for the time of
+ * a print and gives them back after.
+ */
+let forcedLight = false;
+window.addEventListener('beforeprint', () => {
+  forcedLight = !document.documentElement.classList.contains('light');
+  if (forcedLight) document.documentElement.classList.add('light');
+});
+window.addEventListener('afterprint', () => {
+  if (forcedLight) document.documentElement.classList.remove('light');
+  forcedLight = false;
 });
 
 const root = document.getElementById('root');
