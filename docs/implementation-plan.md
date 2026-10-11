@@ -1063,9 +1063,14 @@ app talks to at all**, and `ACTUAL_PASSWORD` the only third-party credential it 
 
 ## Monthly review (M9)
 
-**Status: M9a–M9c landed, and the print stylesheet of M9d.** The check-in notes and the
-"new since last check-in" badges (the `checkins` migration) are not built yet: the server
-passes `seen: null`, so nothing is marked new.
+**Status: M9a–M9d landed.** Check-ins live in `app.db` (migration 005). Starting one
+records what the report shows that day: the Actual transaction ids, each insight as a
+16-hex token (an insight key can name a payee, so it is hashed) and each category's
+status. A report is then marked against the latest check-in of the month held _before_
+its day, so a check-in in progress compares with the one before it, not with itself. A
+category is "new" when its status moved into one that asks for attention, or a worse one.
+Starting a check-in carries the unfinished decisions of the previous one, in any month,
+with `carriedFrom` naming where each was first agreed. One check-in per month and day.
 
 The screen follows the shared design of devbase (Ink & Signal: `design/tokens.json`, listed
 in `.base-design`). A running month reads as a check-in: a budget status card with the spend

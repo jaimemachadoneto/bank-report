@@ -152,7 +152,7 @@ describe('migrate', () => {
                'unmatched', 'pending', '2026-01-01')`,
     ).run();
 
-    expect(migrate(db)).toBe(1);
+    expect(migrate(db, migrationsBefore('005'))).toBe(1);
 
     const rows = db
       .prepare(

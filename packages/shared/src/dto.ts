@@ -192,6 +192,22 @@ export const setIncludeRequestSchema = z.object({
   reason: z.string().nullable().optional(),
 });
 
+export const checkinDecisionSchema = z.object({
+  id: z.string().min(1).max(64),
+  text: z.string().trim().min(1).max(500),
+  done: z.boolean(),
+  carriedFrom: z.number().int().nullable(),
+});
+
+/** Every field optional: the screen saves notes, decisions and the review separately. */
+export const updateCheckinRequestSchema = z
+  .object({
+    notes: z.string().max(20_000).optional(),
+    decisions: z.array(checkinDecisionSchema).max(100).optional(),
+    reviewed: z.boolean().optional(),
+  })
+  .strict();
+
 export const loginRequestSchema = z.object({
   password: z.string().min(1).max(1024),
 });

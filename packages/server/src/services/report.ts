@@ -1,6 +1,13 @@
-import type { MonthlyReport } from '@bank-report/shared';
+import type { CategoryStatus, MonthlyReport } from '@bank-report/shared';
 import type { ActualPort, BudgetMonth } from '../actual/port.js';
-import { addMonths, buildMonthlyReport, monthLength, type ReportConfig } from '../domain/report.js';
+import type { CheckinSeen } from '../db/repository.js';
+import {
+  addMonths,
+  buildMonthlyReport,
+  monthLength,
+  type ReportConfig,
+  type Seen,
+} from '../domain/report.js';
 
 const MONTH_RE = /^\d{4}-(0[1-9]|1[0-2])$/;
 
@@ -18,6 +25,13 @@ export interface ReportServiceOptions {
   /** Injected so tests pin "today". */
   readonly now?: () => Date;
   readonly config?: ReportConfig;
+  /**
+   * Where the previous check-in's view of the month comes from, for the "new"
+   * marks. Absent, nothing is ever new.
+   */
+  readonly checkins?: {
+    seenBefore(month: string, day: string): { heldOn: string; seen: CheckinSeen } | null;
+  };
   /** Told when the report and Actual's budget disagree, which should never happen. */
   readonly warn?: (message: string, detail: Record<string, unknown>) => void;
 }
@@ -42,6 +56,17 @@ export class ReportService {
     const months = (await this.options.actual.getBudgetMonths()).filter((m) => m <= current);
     if (!months.includes(current)) months.push(current);
     return { months: months.sort(), current };
+  }
+
+  private seenBefore(month: string, day: string): Seen | null {
+    const found = this.options.checkins?.seenBefore(month, day);
+    if (!found) return null;
+    return {
+      heldOn: found.heldOn,
+      transactions: new Set(found.seen.transactions),
+      insights: new Set(found.seen.insights),
+      categories: new Map(Object.entries(found.seen.categories) as [string, CategoryStatus][]),
+    };
   }
 
   async build(month: string, asOf?: string, refresh = false): Promise<MonthlyReport> {
@@ -86,7 +111,7 @@ export class ReportService {
       ledger,
       accounts,
       balancesAsOf: new Map(balances),
-      seen: null,
+      seen: this.seenBefore(month, day),
       ...(this.options.config ? { config: this.options.config } : {}),
     });
     if (report.discrepancies.length > 0) {

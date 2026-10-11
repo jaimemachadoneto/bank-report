@@ -4,6 +4,7 @@ import {
   addMonths,
   buildMonthlyReport,
   classify,
+  insightToken,
   typicalCurve,
   type ReportInput,
 } from './report.js';
@@ -378,13 +379,59 @@ describe('buildMonthlyReport', () => {
         asOf: '2026-10-21',
         ledger,
         seen: {
+          heldOn: '2026-10-11',
           transactions: new Set(first.transactions.map((t) => t.id)),
-          insights: new Set(first.insights.map((i) => i.key)),
+          insights: new Set(first.insights.map((i) => insightToken(i.key))),
+          categories: new Map(first.categories.map((c) => [c.id, c.status])),
         },
       }),
     );
     const fresh = second.transactions.filter((t) => t.isNew).map((t) => t.date);
     expect(fresh.sort()).toEqual(['2026-10-12', '2026-10-15', '2026-10-19']);
+    expect(second.since).toBe('2026-10-11');
+    expect(first.since).toBeNull();
+  });
+
+  it('marks a category whose status got worse since the previous check-in', () => {
+    const month = '2026-10';
+    const before = [
+      ...history('2026-09', 6),
+      txn({ date: '2026-10-03', amount: -5000, payeeName: 'Market', categoryId: 'groceries' }),
+    ];
+    const first = buildMonthlyReport(input({ month, asOf: '2026-10-05', ledger: before }));
+    expect(first.categories.find((c) => c.id === 'groceries')!.status).toBe('ok');
+
+    const after = [
+      ...before,
+      txn({ date: '2026-10-07', amount: -40000, payeeName: 'Market', categoryId: 'groceries' }),
+    ];
+    const second = buildMonthlyReport(
+      input({
+        month,
+        asOf: '2026-10-11',
+        ledger: after,
+        seen: {
+          heldOn: '2026-10-05',
+          transactions: new Set(first.transactions.map((t) => t.id)),
+          insights: new Set(first.insights.map((i) => insightToken(i.key))),
+          categories: new Map(first.categories.map((c) => [c.id, c.status])),
+        },
+      }),
+    );
+    const groceries = second.categories.find((c) => c.id === 'groceries')!;
+
+    expect(second.since).toBe('2026-10-05');
+    expect(groceries.status).toBe('over');
+    expect(groceries.isNew).toBe(true);
+    expect(second.categories.find((c) => c.id === 'rent')!.isNew).toBe(false);
+    expect(second.insights.find((i) => i.key === 'category_over:groceries')?.isNew).toBe(true);
+  });
+
+  it('keeps insight tokens free of the names in the key', () => {
+    const token = insightToken('recurring_new:Cloud Photos');
+    expect(token).toMatch(/^[0-9a-f]{16}$/);
+    expect(token).toBe(insightToken('recurring_new:Cloud Photos'));
+    expect(token).not.toBe(insightToken('recurring_new:Other'));
   });
 
   it('celebrates a best-ever savings rate and an under-budget month', () => {

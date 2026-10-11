@@ -1,5 +1,7 @@
 import type {
   AccountCandidate,
+  Checkin,
+  CheckinDecision,
   ColumnMap,
   Diagnostic,
   DiscardedRow,
@@ -13,6 +15,36 @@ import type { FingerprintedRow } from '../domain/fingerprint.js';
 import type { StoredHint, StoredIdentity } from '../domain/account-detection.js';
 
 const now = () => new Date().toISOString();
+
+/** What a check-in saw, as stored: ids and tokens only. */
+export interface CheckinSeen {
+  readonly transactions: readonly string[];
+  readonly insights: readonly string[];
+  readonly categories: Readonly<Record<string, string>>;
+}
+
+interface CheckinRow {
+  id: number;
+  month: string;
+  held_on: string;
+  notes: string;
+  decisions: string;
+  seen: string;
+  reviewed_at: string | null;
+}
+
+function toCheckin(row: CheckinRow): Checkin {
+  return {
+    id: row.id,
+    month: row.month,
+    heldOn: row.held_on,
+    notes: row.notes,
+    decisions: JSON.parse(row.decisions) as CheckinDecision[],
+    reviewedAt: row.reviewed_at,
+  };
+}
+
+const CHECKIN_COLUMNS = 'id, month, held_on, notes, decisions, seen, reviewed_at';
 
 /** One transfer this app joined together inside Actual. */
 export interface TransferLinkRecord {
@@ -1191,6 +1223,102 @@ export class Repository {
         link.counterpartActualTxnId,
         now(),
       );
+  }
+
+  // ── Check-ins ─────────────────────────────────────────────────────────────
+
+  listCheckins(month: string): Checkin[] {
+    const rows = this.db
+      .prepare(`SELECT ${CHECKIN_COLUMNS} FROM checkins WHERE month = ? ORDER BY held_on, id`)
+      .all(month) as CheckinRow[];
+    return rows.map(toCheckin);
+  }
+
+  getCheckin(id: number): Checkin | null {
+    const row = this.db.prepare(`SELECT ${CHECKIN_COLUMNS} FROM checkins WHERE id = ?`).get(id) as
+      CheckinRow | undefined;
+    return row ? toCheckin(row) : null;
+  }
+
+  findCheckin(month: string, heldOn: string): Checkin | null {
+    const row = this.db
+      .prepare(`SELECT ${CHECKIN_COLUMNS} FROM checkins WHERE month = ? AND held_on = ?`)
+      .get(month, heldOn) as CheckinRow | undefined;
+    return row ? toCheckin(row) : null;
+  }
+
+  /** The latest check-in held strictly before `heldOn`, in any month. */
+  latestCheckinBefore(heldOn: string): Checkin | null {
+    const row = this.db
+      .prepare(
+        `SELECT ${CHECKIN_COLUMNS} FROM checkins WHERE held_on < ?
+         ORDER BY held_on DESC, id DESC LIMIT 1`,
+      )
+      .get(heldOn) as CheckinRow | undefined;
+    return row ? toCheckin(row) : null;
+  }
+
+  /**
+   * What the latest check-in of `month` held before `day` saw. A check-in held
+   * on `day` itself is not it: the report for that day is the meeting in
+   * progress, and it is compared with the sitting before.
+   */
+  seenBefore(month: string, day: string): { heldOn: string; seen: CheckinSeen } | null {
+    const row = this.db
+      .prepare(
+        `SELECT held_on, seen FROM checkins WHERE month = ? AND held_on < ?
+         ORDER BY held_on DESC, id DESC LIMIT 1`,
+      )
+      .get(month, day) as { held_on: string; seen: string } | undefined;
+    return row ? { heldOn: row.held_on, seen: JSON.parse(row.seen) as CheckinSeen } : null;
+  }
+
+  createCheckin(input: {
+    month: string;
+    heldOn: string;
+    decisions: readonly CheckinDecision[];
+    seen: CheckinSeen;
+  }): Checkin {
+    const id = this.db
+      .prepare(
+        `INSERT INTO checkins (month, held_on, decisions, seen, created_at)
+         VALUES (?, ?, ?, ?, ?)`,
+      )
+      .run(
+        input.month,
+        input.heldOn,
+        JSON.stringify(input.decisions),
+        JSON.stringify(input.seen),
+        now(),
+      ).lastInsertRowid;
+    return this.getCheckin(Number(id))!;
+  }
+
+  updateCheckin(
+    id: number,
+    patch: {
+      notes?: string | undefined;
+      decisions?: readonly CheckinDecision[] | undefined;
+      reviewed?: boolean | undefined;
+    },
+  ): Checkin | null {
+    const current = this.getCheckin(id);
+    if (!current) return null;
+    const reviewedAt =
+      patch.reviewed === undefined
+        ? current.reviewedAt
+        : patch.reviewed
+          ? (current.reviewedAt ?? now())
+          : null;
+    this.db
+      .prepare('UPDATE checkins SET notes = ?, decisions = ?, reviewed_at = ? WHERE id = ?')
+      .run(
+        patch.notes ?? current.notes,
+        JSON.stringify(patch.decisions ?? current.decisions),
+        reviewedAt,
+        id,
+      );
+    return this.getCheckin(id);
   }
 }
 

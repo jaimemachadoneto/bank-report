@@ -16,6 +16,7 @@ import {
   type ReportRecurring,
   type ReportTransaction,
 } from '@bank-report/shared';
+import { createHash } from 'node:crypto';
 import type { ActualAccountInfo, BudgetMonth, LedgerTransaction } from '../actual/port.js';
 
 export interface ReportConfig {
@@ -63,12 +64,38 @@ export interface ReportInput {
   /** Each account's balance at the end of `asOf`. */
   readonly balancesAsOf: ReadonlyMap<string, number>;
   /** What the previous check-in this month saw; null when there was none. */
-  readonly seen?: {
-    readonly transactions: ReadonlySet<string>;
-    readonly insights: ReadonlySet<string>;
-  } | null;
+  readonly seen?: Seen | null;
   readonly config?: ReportConfig;
 }
+
+/**
+ * What a check-in saw, kept so the next one can mark what is new. Insights are
+ * kept as tokens, not keys, because a key can name a payee and this is stored.
+ */
+export interface Seen {
+  /** The day of that check-in. */
+  readonly heldOn: string;
+  readonly transactions: ReadonlySet<string>;
+  /** `insightToken(key)` of each insight. */
+  readonly insights: ReadonlySet<string>;
+  readonly categories: ReadonlyMap<string, CategoryStatus>;
+}
+
+/** An insight key as stored: stable, and with no payee or category name in it. */
+export function insightToken(key: string): string {
+  return createHash('sha256').update(key).digest('hex').slice(0, 16);
+}
+
+/** A status that asks for attention; a change into one of these is news. */
+const ATTENTION: ReadonlySet<CategoryStatus> = new Set(['over', 'near', 'ahead', 'unbudgeted']);
+const RANK: Record<CategoryStatus, number> = {
+  idle: 0,
+  ok: 0,
+  unbudgeted: 1,
+  ahead: 2,
+  near: 3,
+  over: 4,
+};
 
 type Kind = 'income' | 'spending' | 'uncategorised' | 'ignore';
 
@@ -389,6 +416,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     ? 'actual'
     : 'average';
 
+  const seen = input.seen ?? null;
   const categories: ReportCategory[] = [];
   for (const [id, info] of categoryInfo) {
     const spent = currentSpent.get(id) ?? 0;
@@ -432,6 +460,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
       average6,
       series: window12.map((m) => spentByMonth.get(m)!.get(id) ?? 0),
       status,
+      isNew: seen !== null && worsened(seen.categories.get(id), status),
     });
   }
   categories.sort((a, b) => b.spent - a.spent || a.name.localeCompare(b.name));
@@ -505,7 +534,6 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
   const trend = window12.map(monthTotals);
 
   // ── Transactions ──────────────────────────────────────────────────────────
-  const seen = input.seen ?? null;
   const toReportTransaction = (e: Entry): ReportTransaction => ({
     id: e.t.id,
     date: e.t.date,
@@ -597,7 +625,10 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     largestCandidates: current.filter((e) => e.kind === 'spending'),
     history: entries.filter((e) => e.month !== month && e.kind === 'spending'),
     categoryNames: new Map([...categoryInfo].map(([id, c]) => [id, c.name])),
-  }).map((insight) => ({ ...insight, isNew: seen !== null && !seen.insights.has(insight.key) }));
+  }).map((insight) => ({
+    ...insight,
+    isNew: seen !== null && !seen.insights.has(insightToken(insight.key)),
+  }));
 
   return {
     month,
@@ -605,6 +636,7 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     day,
     daysInMonth: length,
     closed,
+    since: seen?.heldOn ?? null,
     budgetSource,
     discrepancies,
     headline: {
@@ -629,6 +661,12 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     netWorth,
     insights,
   };
+}
+
+/** A category is news when it moved into a status that asks for attention, or a worse one. */
+function worsened(before: CategoryStatus | undefined, now: CategoryStatus): boolean {
+  if (!ATTENTION.has(now)) return false;
+  return before === undefined || RANK[now] > RANK[before];
 }
 
 /**
