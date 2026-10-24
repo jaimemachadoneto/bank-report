@@ -10,6 +10,7 @@ import {
   type PacePoint,
   type ReportAccount,
   type ReportCategory,
+  type ReportEnvelope,
   type ReportGroup,
   type ReportInsight,
   type ReportMerchant,
@@ -18,6 +19,7 @@ import {
 } from '@bank-report/shared';
 import { createHash } from 'node:crypto';
 import type { ActualAccountInfo, BudgetMonth, LedgerTransaction } from '../actual/port.js';
+import { netMoved, parseMoveNotes } from './budget-moves.js';
 
 export interface ReportConfig {
   /** A category at this share of its reference is `near`. */
@@ -63,6 +65,8 @@ export interface ReportInput {
   readonly accounts: readonly ActualAccountInfo[];
   /** Each account's balance at the end of `asOf`. */
   readonly balancesAsOf: ReadonlyMap<string, number>;
+  /** This month's budget note, where Actual records moves between categories. */
+  readonly budgetNote?: string | null;
   /** What the previous check-in this month saw; null when there was none. */
   readonly seen?: Seen | null;
   readonly config?: ReportConfig;
@@ -238,7 +242,14 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
   const incomeCategories = new Set<string>();
   const categoryInfo = new Map<
     string,
-    { name: string; groupId: string; budgeted: number; hidden: boolean }
+    {
+      name: string;
+      groupId: string;
+      budgeted: number;
+      activity: number;
+      balance: number;
+      hidden: boolean;
+    }
   >();
   for (const group of budget.groups) {
     for (const c of group.categories) {
@@ -248,6 +259,8 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
           name: c.name,
           groupId: group.id,
           budgeted: c.budgeted,
+          activity: c.activity,
+          balance: c.balance,
           hidden: c.hidden || group.hidden,
         });
     }
@@ -416,8 +429,30 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     ? 'actual'
     : 'average';
 
+  // ── Envelopes ─────────────────────────────────────────────────────────────
+  // Actual's budget is a set of envelopes: what a category has to spend this
+  // month is what it carried in from last month plus what was assigned to it.
+  // Actual reports the assignment and the month-end balance but not the
+  // carry, which is the difference between them; all three are whole-month
+  // figures, so the carry is right whatever the check-in day. What is left
+  // is then counted as of the check-in day, which is Actual's balance once
+  // nothing is booked after it.
+  const carriedIn = (info: { budgeted: number; activity: number; balance: number }) =>
+    info.balance - info.budgeted - info.activity;
+  const availableAsOf = (
+    id: string,
+    info: { budgeted: number; activity: number; balance: number },
+  ) => carriedIn(info) + info.budgeted - (currentSpent.get(id) ?? 0);
+  const moves = parseMoveNotes(
+    input.budgetNote ?? null,
+    [...categoryInfo].map(([id, c]) => ({ id, name: c.name })),
+  );
+  const movedBy = netMoved(moves);
+
   const seen = input.seen ?? null;
   const categories: ReportCategory[] = [];
+  /** Per category, its share of a typical month spent by the check-in day. */
+  const shareByNow = new Map<string, number>();
   for (const [id, info] of categoryInfo) {
     const spent = currentSpent.get(id) ?? 0;
     const average6 =
@@ -427,11 +462,16 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
             averageMonths.reduce((s, m) => s + (spentByMonth.get(m)!.get(id) ?? 0), 0) /
               averageMonths.length,
           );
-    if (info.hidden && spent === 0) continue;
+    const envelope = budgetSource === 'actual';
+    const carried = envelope ? carriedIn(info) : 0;
+    // A hidden category still shows while its envelope holds money.
+    if (info.hidden && spent === 0 && (!envelope || availableAsOf(id, info) === 0)) continue;
 
-    const reference = budgetSource === 'actual' ? info.budgeted : Math.max(0, average6 ?? 0);
+    const reference = envelope ? carried + info.budgeted : Math.max(0, average6 ?? 0);
     const curve = typicalCurve(averageMonths.map((m) => dailySpending(m, id))) ?? overallCurve;
-    const expectedByNow = Math.round(reference * shareAt(curve, day, length));
+    const share = shareAt(curve, day, length);
+    shareByNow.set(id, share);
+    const expectedByNow = Math.round(reference * share);
 
     let status: CategoryStatus;
     if (reference <= 0) status = spent > 0 ? 'unbudgeted' : 'idle';
@@ -456,6 +496,10 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
       reference,
       spent,
       remaining: reference - spent,
+      carriedIn: carried,
+      assigned: envelope ? info.budgeted : 0,
+      available: envelope ? availableAsOf(id, info) : 0,
+      moved: movedBy.get(id) ?? 0,
       expectedByNow,
       average6,
       series: window12.map((m) => spentByMonth.get(m)!.get(id) ?? 0),
@@ -476,6 +520,9 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
         colorSlot: slotOrder.indexOf(g.id),
         reference: own.reduce((s, c) => s + c.reference, 0),
         spent: own.reduce((s, c) => s + c.spent, 0),
+        carriedIn: own.reduce((s, c) => s + c.carriedIn, 0),
+        assigned: own.reduce((s, c) => s + c.assigned, 0),
+        available: own.reduce((s, c) => s + c.available, 0),
       };
     })
     .filter((g) => g.spent !== 0 || g.reference !== 0)
@@ -506,8 +553,31 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     }
   }
 
-  const reference = categories.reduce((s, c) => s + c.reference, 0);
-  const expectedByNow = categories.reduce((s, c) => s + c.expectedByNow, 0);
+  // The month's plan is what was assigned this month, not the envelopes:
+  // a category saving up for a yearly bill would otherwise read as months of
+  // spending allowed in this one.
+  const monthReference = (c: ReportCategory) =>
+    budgetSource === 'actual' ? c.assigned : c.reference;
+  const reference = categories.reduce((s, c) => s + monthReference(c), 0);
+  const expectedByNow = categories.reduce(
+    (s, c) => s + Math.round(monthReference(c) * (shareByNow.get(c.id) ?? 0)),
+    0,
+  );
+
+  // Every expense category counts here, hidden or not, because a hidden
+  // envelope still holds money Actual has set aside.
+  const envelopeInfo = [...categoryInfo];
+  const left = envelopeInfo.map(([id, c]) => availableAsOf(id, c));
+  const envelope: ReportEnvelope | null =
+    budgetSource === 'actual'
+      ? {
+          toBudget: budget.toBudget,
+          assigned: envelopeInfo.reduce((s, [, c]) => s + c.budgeted, 0),
+          carriedIn: envelopeInfo.reduce((s, [, c]) => s + carriedIn(c), 0),
+          available: left.reduce((s, v) => s + v, 0),
+          overspentCount: left.filter((v) => v < 0).length,
+        }
+      : null;
   const typicalMonth = average?.spending ?? 0;
   const projectedSpending = closed
     ? currentTotals.spending
@@ -651,6 +721,8 @@ export function buildMonthlyReport(input: ReportInput): MonthlyReport {
     groups,
     categories,
     uncategorised,
+    envelope,
+    moves,
     pace,
     trend,
     merchants,

@@ -434,6 +434,7 @@ export const en = {
       totals: 'Income and spending',
       insights: 'What stands out',
       budget: 'Budget vs actual',
+      moves: 'Moves between envelopes',
       whereItWent: 'Where it went',
       pace: 'Spending pace',
       trend: 'Last 12 months',
@@ -487,6 +488,25 @@ export const en = {
     groupFiguresAverage: (spent: string, reference: string) => `${spent} of ${reference} average`,
     discrepancy: (names: string) =>
       `These categories add up differently here than in Actual, so their figures follow Actual: ${names}. Please tell us, this is a bug.`,
+    envelope: {
+      toBudget: 'To budget',
+      assigned: 'Assigned this month',
+      carriedIn: 'Carried in from last month',
+      available: 'Left in the envelopes',
+      overspent: (n: number) =>
+        n === 1 ? '1 envelope is overspent' : `${n} envelopes are overspent`,
+      carried: (amount: string) => `${amount} carried in`,
+      moved: (amount: string) => `${amount} moved`,
+    },
+    moves: {
+      toBudget: 'To budget',
+      overbudgeted: 'Overbudgeted',
+      unknown: (name: string) => `${name} (no longer a category)`,
+      none: 'No money has been moved between envelopes this month.',
+      source:
+        'From the lines Actual adds to the month’s budget note when Transfer or Cover overspending is used. Typing a new amount into a category leaves no such line.',
+      net: 'Net per category',
+    },
     uncategorisedNote: 'Not counted in income or spending until it has a category',
     other: 'Other',
     total: 'Total',
@@ -542,6 +562,8 @@ export const en = {
     col: {
       category: 'Category',
       budgeted: 'Budgeted',
+      carriedIn: 'Carried in',
+      assigned: 'Assigned',
       average: 'Average',
       spent: 'Spent',
       left: 'Left',

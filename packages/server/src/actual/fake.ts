@@ -67,6 +67,8 @@ export class FakeActual implements ActualPort {
   private readonly groups: FakeCategoryGroup[] = [];
   /** `${month}:${categoryId}` -> budgeted cents. */
   private readonly budgeted = new Map<string, number>();
+  /** month -> its budget note. */
+  private readonly budgetNotes = new Map<string, string>();
   syncCount = 0;
 
   constructor(seed: FakeSeed = {}) {
@@ -100,6 +102,36 @@ export class FakeActual implements ActualPort {
 
   setBudgetAmount(month: string, categoryId: string, cents: number): void {
     this.budgeted.set(`${month}:${categoryId}`, cents);
+  }
+
+  setBudgetNote(month: string, note: string | null): void {
+    if (note === null) this.budgetNotes.delete(month);
+    else this.budgetNotes.set(month, note);
+  }
+
+  /**
+   * Actual's Transfer menu: the amount leaves one category's budget and joins
+   * the other's ('to-budget' on either side stands for the unassigned pot),
+   * and a line in Actual's own words
+   * is appended to the month's note. `madeOn` stands in for the day Actual
+   * would stamp, so tests do not depend on the clock.
+   */
+  transferBudget(month: string, from: string, to: string, cents: number, madeOn: string): void {
+    const key = (id: string) => `${month}:${id}`;
+    const move = (id: string, delta: number) => {
+      if (id !== 'to-budget') this.budgeted.set(key(id), (this.budgeted.get(key(id)) ?? 0) + delta);
+    };
+    move(from, -cents);
+    move(to, cents);
+    const name = (id: string) =>
+      id === 'to-budget'
+        ? 'To Budget'
+        : this.groups.flatMap((g) => g.categories).find((c) => c.id === id)?.name;
+    const existing = this.budgetNotes.get(month);
+    this.budgetNotes.set(
+      month,
+      `${existing ? `${existing}\n` : ''}- Reassigned €${(cents / 100).toFixed(2)} from ${name(from)} → ${name(to)} on ${madeOn}`,
+    );
   }
 
   addTransaction(partial: FakeTransactionInput): ActualTransaction {
@@ -374,18 +406,73 @@ export class FakeActual implements ActualPort {
     return [...months].sort();
   }
 
-  /**
-   * Actual's spreadsheet reduced to what the report reads: activity is the sum
-   * of the month's on-budget transactions in the category, and balance ignores
-   * carryover, which nothing here models.
-   */
-  async getBudgetMonth(month: string): Promise<BudgetMonth> {
+  async getBudgetNote(month: string): Promise<string | null> {
+    return this.budgetNotes.get(month) ?? null;
+  }
+
+  /** Each category's on-budget activity in the month. */
+  private async activityIn(month: string): Promise<Map<string, number>> {
     const ledger = await this.getLedger(`${month}-01`, `${month}-31`);
     const activity = new Map<string, number>();
     for (const t of ledger) {
       if (t.offbudget || t.categoryId === null) continue;
       activity.set(t.categoryId, (activity.get(t.categoryId) ?? 0) + t.amount);
     }
+    return activity;
+  }
+
+  /**
+   * What `month` starts with, as Actual's envelope budget works it out by
+   * default: a category's positive balance rolls over, and an overspent one
+   * starts the next month at zero, the overspending being taken from that
+   * month's "To budget" instead. Money left unassigned rolls over too. The
+   * per-category "rollover overspending" flag and "hold for next month" are
+   * not modelled.
+   */
+  private async carriedInto(month: string): Promise<{
+    categories: Map<string, number>;
+    toBudget: number;
+    overspent: number;
+  }> {
+    const months = (await this.getBudgetMonths()).filter((m) => m < month);
+    let categories = new Map<string, number>();
+    let toBudget = 0;
+    let overspent = 0;
+    for (const m of months) {
+      const activity = await this.activityIn(m);
+      const next = new Map<string, number>();
+      let income = 0;
+      let budgeted = 0;
+      let nextOverspent = 0;
+      for (const g of this.groups) {
+        for (const c of g.categories) {
+          if (g.isIncome) {
+            income += activity.get(c.id) ?? 0;
+            continue;
+          }
+          const assigned = this.budgeted.get(`${m}:${c.id}`) ?? 0;
+          budgeted += assigned;
+          const balance = (categories.get(c.id) ?? 0) + assigned + (activity.get(c.id) ?? 0);
+          next.set(c.id, Math.max(0, balance));
+          nextOverspent += Math.min(0, balance);
+        }
+      }
+      toBudget = toBudget + income + overspent - budgeted;
+      categories = next;
+      overspent = nextOverspent;
+    }
+    return { categories, toBudget, overspent };
+  }
+
+  /**
+   * Actual's spreadsheet reduced to what the report reads: activity is the sum
+   * of the month's on-budget transactions in the category, and balance is the
+   * envelope: carried in + budgeted + activity.
+   */
+  async getBudgetMonth(month: string): Promise<BudgetMonth> {
+    const activity = await this.activityIn(month);
+    const start = await this.carriedInto(month);
+    const carried = start.categories;
 
     const groups = this.groups.map((g) => ({
       id: g.id,
@@ -403,7 +490,7 @@ export class FakeActual implements ActualPort {
           hidden: false,
           budgeted,
           activity: moved,
-          balance: budgeted + moved,
+          balance: g.isIncome ? moved : (carried.get(c.id) ?? 0) + budgeted + moved,
         };
       }),
     }));
@@ -423,7 +510,9 @@ export class FakeActual implements ActualPort {
       totalBudgeted,
       totalIncome,
       totalSpent: sum(false, (c) => c.activity),
-      toBudget: totalIncome + totalBudgeted,
+      // Last month's leftover, this month's income, less last month's
+      // overspending and what was assigned (`totalBudgeted` is negative).
+      toBudget: start.toBudget + totalIncome + start.overspent + totalBudgeted,
       groups,
     };
   }

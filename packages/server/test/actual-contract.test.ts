@@ -191,6 +191,20 @@ describe.skipIf(!enabled)('the fake and the real API agree', () => {
     expect(real.filter((r) => r.outcome === 'merge').length).toBeLessThanOrEqual(1);
   }, 60_000);
 
+  it("reads the budget's envelopes and its month note in the shape the report assumes", async () => {
+    const month = new Date().toISOString().slice(0, 7);
+    const budget = await gateway.getBudgetMonth(month);
+    for (const c of budget.groups.filter((g) => !g.isIncome).flatMap((g) => g.categories)) {
+      // What the report derives as carried in must be a whole number of cents.
+      expect(Number.isInteger(c.balance - c.budgeted - c.activity)).toBe(true);
+    }
+    const note = await gateway.getBudgetNote(month);
+    expect(note === null || typeof note === 'string').toBe(true);
+    // Counts only, never the note's text: it can name what money was for.
+    const moves = (note ?? '').split('\n').filter((l) => l.includes('Reassigned')).length;
+    console.log(`[contract] ${month} budget note has ${moves} movement lines`);
+  }, 60_000);
+
   it('leaves the budget untouched', async () => {
     const today = toIsoDate(new Date().toISOString().slice(0, 10));
     const after = await gateway.getTransactions(

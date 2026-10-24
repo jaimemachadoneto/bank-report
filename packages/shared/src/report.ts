@@ -40,16 +40,38 @@ export interface ReportGroup {
   readonly colorSlot: number;
   readonly reference: number;
   readonly spent: number;
+  /** The envelope figures, summed over the group's categories; see `ReportCategory`. */
+  readonly carriedIn: number;
+  readonly assigned: number;
+  readonly available: number;
 }
 
 export interface ReportCategory {
   readonly id: string;
   readonly name: string;
   readonly groupId: string;
-  /** Budgeted in Actual, or the average over `headline.averageMonths` months when `budgetSource` is 'average'. */
+  /**
+   * What the category had to spend this month: with an Actual budget, the
+   * envelope (carried in + assigned); otherwise the average over
+   * `headline.averageMonths` months.
+   */
   readonly reference: number;
   readonly spent: number;
+  /** reference - spent. With an Actual budget, what is left in the envelope by the check-in day. */
   readonly remaining: number;
+  /**
+   * The envelope, as Actual's Budget page shows it: what the category held at
+   * the end of last month, what was assigned to it this month (moves between
+   * categories included), and what is left by the check-in day.
+   * carriedIn + assigned - spent = available, which is Actual's balance once
+   * nothing is booked after the check-in. All three are 0 when
+   * `budgetSource` is 'average'.
+   */
+  readonly carriedIn: number;
+  readonly assigned: number;
+  readonly available: number;
+  /** Net money moved in (+) or out (-) this month, from the moves Actual noted. */
+  readonly moved: number;
   /** What a typical month has spent in this category by this day, scaled to the reference. */
   readonly expectedByNow: number;
   readonly average6: number | null;
@@ -82,6 +104,44 @@ export interface ReportTransaction {
   readonly kind: 'income' | 'spending' | 'uncategorised';
   /** Not present at the previous check-in this month. */
   readonly isNew: boolean;
+}
+
+/** One end of a move: a category, or one of Actual's two budget-wide pots. */
+export type MoveEnd =
+  | {
+      readonly kind: 'category';
+      /** Null when the name in the note matches no category now (renamed or deleted). */
+      readonly id: string | null;
+      readonly name: string;
+    }
+  | { readonly kind: 'to_budget' }
+  | { readonly kind: 'overbudgeted' };
+
+/**
+ * Money moved between envelopes with Actual's Transfer or Cover menus. Actual
+ * keeps no record of these besides a line it appends to the month's budget
+ * note, which is where these are read from, in the order they were made.
+ */
+export interface ReportMove {
+  readonly from: MoveEnd;
+  readonly to: MoveEnd;
+  readonly amount: number;
+  /** When it was made, as Actual wrote it ("October 12"), in its own language. */
+  readonly madeOn: string | null;
+}
+
+/** Actual's envelope figures for the whole month, as at the top of its Budget page. */
+export interface ReportEnvelope {
+  /** Money not yet given to any category. Negative when more was assigned than there is. */
+  readonly toBudget: number;
+  /** Assigned to categories this month, summed. */
+  readonly assigned: number;
+  /** Carried in from last month across categories. */
+  readonly carriedIn: number;
+  /** Left across categories; what the envelopes still hold. */
+  readonly available: number;
+  /** Categories whose envelope is below zero. */
+  readonly overspentCount: number;
 }
 
 export interface ReportMerchant {
@@ -185,6 +245,11 @@ export interface MonthlyReport {
     readonly average: MonthTotals | null;
     /** How many months `average` covers, 0 to 6. */
     readonly averageMonths: number;
+    /**
+     * The month's spending reference: assigned this month with an Actual
+     * budget, not the envelopes, so money saved up in a category over months
+     * does not read as this month's plan.
+     */
     readonly reference: number;
     readonly expectedByNow: number;
     readonly projectedSpending: number;
@@ -192,6 +257,9 @@ export interface MonthlyReport {
   readonly groups: readonly ReportGroup[];
   readonly categories: readonly ReportCategory[];
   readonly uncategorised: { readonly count: number; readonly amount: number };
+  /** Null when `budgetSource` is 'average'. */
+  readonly envelope: ReportEnvelope | null;
+  readonly moves: readonly ReportMove[];
   readonly pace: readonly PacePoint[];
   /** 12 months ending with this one, oldest first. */
   readonly trend: readonly MonthTotals[];

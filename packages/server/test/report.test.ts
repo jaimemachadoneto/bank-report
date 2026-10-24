@@ -73,6 +73,38 @@ describe('GET /api/report', () => {
     expect(report.accounts.find((a) => a.id === 'demo-invest')?.offbudget).toBe(true);
   });
 
+  it("shows the envelopes and the month's moves between them, as Actual noted them", async () => {
+    const { app } = harness();
+    const report = (
+      await app.inject({ method: 'GET', url: '/api/report/2026-10' })
+    ).json() as MonthlyReport;
+
+    // The fake's Transfer writes Actual's own line, so this also holds the
+    // fake and the parser to one format.
+    expect(report.moves).toEqual([
+      {
+        from: { kind: 'category', id: 'c-leisure', name: 'Leisure' },
+        to: { kind: 'category', id: 'c-shopping', name: 'Shopping' },
+        amount: 8000,
+        madeOn: 'October 07',
+      },
+      {
+        from: { kind: 'to_budget' },
+        to: { kind: 'category', id: 'c-groceries', name: 'Groceries' },
+        amount: 5000,
+        madeOn: 'October 09',
+      },
+    ]);
+    const shopping = report.categories.find((c) => c.id === 'c-shopping')!;
+    expect(shopping).toMatchObject({ assigned: 28000, moved: 8000 });
+    // Every envelope adds up the way Actual's Budget page does.
+    for (const c of report.categories) {
+      expect(c.carriedIn + c.assigned - c.spent).toBe(c.available);
+    }
+    expect(report.envelope).not.toBeNull();
+    expect(report.categories.some((c) => c.carriedIn > 0)).toBe(true);
+  });
+
   it('defaults a past month to its last day', async () => {
     const { app } = harness();
     const report = (

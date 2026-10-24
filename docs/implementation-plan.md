@@ -112,6 +112,19 @@ Checked against upstream source and a stdlib OLE2/BIFF8 dump of the real files, 
   corrupt the local budget cache. All access goes through one serializing gateway, and this
   is a second, independent reason the Deployment stays at one replica.
 - TS consumers need `moduleResolution` of `bundler`, `nodenext`, or `node16`.
+- **Envelopes and moves between them**, read from the 26.9.0 bundle (2026-10-24):
+  - `getBudgetMonth` gives each expense category `budgeted`, `spent`, `balance` and `carryover`.
+    **`carryover` is the "rollover overspending" flag, not an amount.** What a category carried in
+    from last month is not reported; it is `balance − budgeted − spent`.
+  - **Actual keeps no record of a move between categories.** `transferCategory`,
+    `coverOverspending` and `coverOverbudgeted` call `setBudget` on both sides and then
+    `addMovementNotes`, which appends one line to the note with id `budget-YYYY-MM`:
+    `- Reassigned €50.00 from Groceries → Eating out on October 12`. The words are not
+    translated; the amount uses the user's number format and currency, the names are the
+    categories' names at the time, the pots are "To Budget" and "Overbudgeted", and the date is
+    `MMMM dd` in the user's language. `getNote('budget-YYYY-MM')` reads it.
+  - **`transferAvailable` (assigning from To Budget with the menu) writes no line**, and neither
+    does typing a new amount into a category.
 
 ### The three real files, structurally
 
@@ -1270,6 +1283,39 @@ and `shared/money.ts`.
 
 **Print.** A print stylesheet turns the report into a clean A4 record of the month. It uses the
 browser's own print, not a PDF library.
+
+### Envelopes (2026-10-24)
+
+**The user's budget is an envelope budget, and the report reads it as one.** The first version
+compared each category's spending with what was budgeted this month, which is not how the
+budget works: a category's envelope is what it **carried in** from last month plus what was
+**assigned** this month, and what is left is Actual's own **balance**. A category saving for a
+yearly bill read as over budget, and one overspent last month read as fine.
+
+- Each category carries `carriedIn`, `assigned`, `available` and `moved`. Its reference and
+  status are judged against the envelope (`carriedIn + assigned`). "Left" is that envelope less
+  what was spent by the check-in day, so it is the balance on Actual's Budget page once nothing
+  is booked after the check-in, and a category is over only when it is negative. The carry is
+  `balance − budgeted − spent` over Actual's whole-month figures, right whatever the day.
+- **The month's plan, used by the hero and the pace line, is what was assigned this month**, not
+  the envelopes: money saved up over months is not this month's allowance.
+- An envelope summary (To budget, carried in, assigned, left, and how many envelopes are
+  overspent) heads the budget card.
+- **Moves between envelopes** are read from the month's budget note (`domain/budget-moves.ts`)
+  and listed in their own card, with the net per category; each category row shows its net move.
+  The user moves money with the Transfer and Cover menus (answered 2026-10-24), which is what
+  writes those lines. Names are matched to today's categories; a renamed or deleted one keeps its
+  name, and the card says where the list comes from and what it cannot see.
+- With no budget amounts (`budgetSource: 'average'`) there are no envelopes, and all of this is
+  absent.
+
+**Next: assignment snapshots at each check-in.** Changes that leave no line in the note (an
+amount typed in, an assignment from To Budget) can only be seen by comparing. The user chose
+(2026-10-24) to store each category's assigned amount with every check-in, so the report can
+show what changed since the last one that the note does not explain. That **relaxes the rule
+above that `seen` holds no amounts**: assigned amounts, keyed by category id, are budget figures
+rather than transactions or payees. Check-ins are stored now (`005_checkins`), so this is one
+more migration that adds the snapshot to them.
 
 ### Delivery, in slices that each end green
 

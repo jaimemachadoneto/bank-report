@@ -82,6 +82,11 @@ export interface BudgetCategory {
   readonly hidden: boolean;
   readonly budgeted: number;
   readonly activity: number;
+  /**
+   * What the envelope holds at the end of the month: carried in from last
+   * month + budgeted + activity. So what was carried in is
+   * `balance - budgeted - activity`, which Actual does not report on its own.
+   */
   readonly balance: number;
 }
 
@@ -189,6 +194,12 @@ export interface ActualPort {
   /** Read-only, for the check-in report: the months Actual has a budget for. */
   getBudgetMonths(): Promise<readonly string[]>;
   getBudgetMonth(month: string): Promise<BudgetMonth>;
+  /**
+   * The month's budget note, which is also where Actual appends a line for
+   * every move between categories made with its Transfer or Cover menus — the
+   * only record of them it keeps. Null when the month has no note.
+   */
+  getBudgetNote(month: string): Promise<string | null>;
   /** Every live transaction in every account, both dates inclusive. */
   getLedger(start: string, end: string): Promise<readonly LedgerTransaction[]>;
   sync(): Promise<void>;

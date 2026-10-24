@@ -92,12 +92,13 @@ export class ReportService {
     const window = Array.from({ length: 12 }, (_, i) => addMonths(month, i - 11)).filter(
       (m) => m === month || known.has(m),
     );
-    const [budgetList, ledger, accounts] = await Promise.all([
+    const [budgetList, ledger, accounts, budgetNote] = await Promise.all([
       Promise.all(window.map((m) => actual.getBudgetMonth(m))),
       // To the month's end, not the check-in day, so the cross-check against
       // Actual's totals counts the same transactions Actual does.
       actual.getLedger(`${addMonths(month, -12)}-01`, lastDay),
       actual.getAccounts(),
+      actual.getBudgetNote(month),
     ]);
     const budgets = new Map<string, BudgetMonth>(window.map((m, i) => [m, budgetList[i]!]));
     const balances = await Promise.all(
@@ -111,6 +112,7 @@ export class ReportService {
       ledger,
       accounts,
       balancesAsOf: new Map(balances),
+      budgetNote,
       seen: this.seenBefore(month, day),
       ...(this.options.config ? { config: this.options.config } : {}),
     });

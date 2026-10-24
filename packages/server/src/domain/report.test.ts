@@ -41,12 +41,14 @@ function account(o: Partial<ActualAccountInfo> & { id: string }): ActualAccountI
 
 /**
  * A month of Actual's budget. Activity is what Actual itself would report:
- * the sum of the month's on-budget transactions in each category.
+ * the sum of the month's on-budget transactions in each category, and the
+ * balance is the envelope: carried in + budgeted + activity.
  */
 function budget(
   month: string,
   amounts: Partial<Record<string, number>> = {},
   ledger: readonly LedgerTransaction[] = [],
+  carried: Partial<Record<string, number>> = {},
 ): BudgetMonth {
   const activity = (id: string) =>
     ledger
@@ -60,7 +62,7 @@ function budget(
     hidden: false,
     budgeted: amounts[id] ?? 0,
     activity: activity(id),
-    balance: 0,
+    balance: (carried[id] ?? 0) + (amounts[id] ?? 0) + activity(id),
   });
   return {
     month,
@@ -525,7 +527,10 @@ describe('buildMonthlyReport', () => {
       groups: october.groups.map((g) => ({
         ...g,
         categories: g.categories.map((c) =>
-          c.id === 'groceries' ? { ...c, activity: -45000 } : c,
+          // Actual's balance moves with its activity.
+          c.id === 'groceries'
+            ? { ...c, activity: -45000, balance: c.balance - 45000 - c.activity }
+            : c,
         ),
       })),
     });
@@ -694,5 +699,110 @@ describe('buildMonthlyReport, against the check-in day', () => {
     expect(report.closed).toBe(true);
     expect(report.headline.lastMonthSameDay.spending).toBe(127299 + 5000);
     expect(report.headline.lastMonthSameDay.partial).toBe(false);
+  });
+});
+
+describe('buildMonthlyReport, on an envelope budget', () => {
+  /** October on the steady history, with what each envelope carried in from September. */
+  function envelopes(carried: Partial<Record<string, number>>, budgetNote: string | null = null) {
+    const ledger = [...history('2026-09', 6), ...steadyMonth('2026-10')];
+    const base = input({ month: '2026-10', asOf: '2026-10-12', ledger });
+    const budgets = new Map(base.budgets).set(
+      '2026-10',
+      budget('2026-10', DEFAULT_AMOUNTS, ledger, carried),
+    );
+    return buildMonthlyReport({ ...base, budgets, budgetNote });
+  }
+
+  it('judges a category by its whole envelope, as of the check-in day', () => {
+    // Groceries carried 150 in from September and has spent 200 of its 400
+    // by the 12th; Actual's balance already counts the 19th and the 26th.
+    const report = envelopes({ groceries: 15000 });
+    expect(report.categories.find((c) => c.id === 'groceries')).toMatchObject({
+      carriedIn: 15000,
+      assigned: 40000,
+      spent: 20000,
+      reference: 55000,
+      available: 35000,
+      remaining: 35000,
+    });
+  });
+
+  it('is not over while money carried in still covers the spending', () => {
+    const ledger = [
+      ...history('2026-09', 6),
+      ...steadyMonth('2026-10'),
+      txn({ date: '2026-10-11', amount: -9000, payeeName: 'Bistro', categoryId: 'eating' }),
+    ];
+    const base = input({ month: '2026-10', asOf: '2026-10-12', ledger });
+    // 102.99 spent against 100 assigned, but 50 was carried in.
+    const eating = (r: ReturnType<typeof buildMonthlyReport>) =>
+      r.categories.find((c) => c.id === 'eating');
+    const covered = buildMonthlyReport({
+      ...base,
+      budgets: new Map(base.budgets).set(
+        '2026-10',
+        budget('2026-10', DEFAULT_AMOUNTS, ledger, { eating: 5000 }),
+      ),
+    });
+    expect(eating(covered)).toMatchObject({ reference: 15000, available: 4701 });
+    expect(eating(covered)?.status).not.toBe('over');
+    // With an overspent envelope carried in, the same month is over.
+    const short = buildMonthlyReport({
+      ...base,
+      budgets: new Map(base.budgets).set(
+        '2026-10',
+        budget('2026-10', DEFAULT_AMOUNTS, ledger, { eating: -2000 }),
+      ),
+    });
+    expect(eating(short)).toMatchObject({ status: 'over', available: -2299 });
+    expect(short.envelope?.overspentCount).toBe(1);
+  });
+
+  it('plans the month on what was assigned to it, not on money saved up before', () => {
+    const report = envelopes({ utilities: 120000 });
+    expect(report.headline.reference).toBe(136000);
+    expect(report.pace.at(-1)?.budget).toBe(136000);
+    expect(report.envelope).toEqual({
+      toBudget: 0,
+      assigned: 136000,
+      carriedIn: 120000,
+      // Rent, two weeks of groceries and the streaming charge by the 12th.
+      available: 120000 + 136000 - (80000 + 20000 + 1299),
+      overspentCount: 0,
+    });
+  });
+
+  it('shows a category that holds money although nothing was assigned or spent', () => {
+    const report = envelopes({ eating: 30000 });
+    expect(report.categories.find((c) => c.id === 'eating')?.status).not.toBe('idle');
+  });
+
+  it("lists the month's moves between envelopes and nets them per category", () => {
+    const report = envelopes(
+      {},
+      [
+        '- Reassigned €50.00 from Groceries → Eating out on October 3',
+        '- Reassigned €20.00 from To Budget → Groceries on October 9',
+      ].join('\n'),
+    );
+    expect(report.moves).toHaveLength(2);
+    expect(report.moves[0]).toMatchObject({
+      from: { kind: 'category', id: 'groceries' },
+      to: { kind: 'category', id: 'eating' },
+      amount: 5000,
+    });
+    expect(report.categories.find((c) => c.id === 'groceries')?.moved).toBe(-3000);
+    expect(report.categories.find((c) => c.id === 'eating')?.moved).toBe(5000);
+  });
+
+  it('has no envelopes when the budget is an average', () => {
+    const ledger = [...history('2026-09', 6), ...steadyMonth('2026-10')];
+    const report = buildMonthlyReport(
+      input({ month: '2026-10', asOf: '2026-10-12', ledger, amounts: {} }),
+    );
+    expect(report.budgetSource).toBe('average');
+    expect(report.envelope).toBeNull();
+    expect(report.categories.every((c) => c.carriedIn === 0 && c.available === 0)).toBe(true);
   });
 });

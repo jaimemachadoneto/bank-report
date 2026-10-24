@@ -4,6 +4,7 @@ import type {
   InsightSeverity,
   MonthlyReport,
   MonthTotals,
+  MoveEnd,
   RecurringStatus,
   ReportCategory,
   ReportInsight,
@@ -347,6 +348,8 @@ function Report({
       )}
 
       <BudgetTable report={report} fmt={fmt} highlight={highlight} onlyNew={onlyNew} />
+
+      {report.envelope && <Moves report={report} fmt={fmt} />}
 
       <div className="grid gap-4 lg:grid-cols-3 print:grid-cols-3">
         <Card className="print-block lg:col-span-2 print:col-span-2">
@@ -851,6 +854,7 @@ function BudgetTable({
 }) {
   const { t } = useI18n();
   const average = report.budgetSource === 'average';
+  const { envelope } = report;
   const byGroup = new Map<string, ReportCategory[]>();
   for (const c of report.categories) {
     if (onlyNew && !c.isNew) continue;
@@ -871,12 +875,42 @@ function BudgetTable({
           </span>
         )}
       </CardHeader>
+      {envelope && (
+        <CardContent className="space-y-2">
+          <dl className="grid grid-cols-2 gap-4 sm:grid-cols-4">
+            <Figure
+              label={t.report.envelope.toBudget}
+              value={fmt.money(envelope.toBudget)}
+              tone={envelope.toBudget < 0 ? 'destructive' : undefined}
+            />
+            <Figure label={t.report.envelope.carriedIn} value={fmt.money(envelope.carriedIn)} />
+            <Figure label={t.report.envelope.assigned} value={fmt.money(envelope.assigned)} />
+            <Figure
+              label={t.report.envelope.available}
+              value={fmt.money(envelope.available)}
+              tone={envelope.available < 0 ? 'destructive' : undefined}
+            />
+          </dl>
+          {envelope.overspentCount > 0 && (
+            <Badge variant="destructive">
+              {t.report.envelope.overspent(envelope.overspentCount)}
+            </Badge>
+          )}
+        </CardContent>
+      )}
       <div className="overflow-x-auto">
-        <table className="w-full min-w-[640px] border-collapse text-sm">
+        <table className="w-full min-w-[720px] border-collapse text-sm">
           <thead>
             <tr className="border-y bg-muted/50">
               <th className={cn(head, 'text-left')}>{t.report.col.category}</th>
-              <th className={head}>{average ? t.report.col.average : t.report.col.budgeted}</th>
+              {envelope ? (
+                <>
+                  <th className={head}>{t.report.col.carriedIn}</th>
+                  <th className={head}>{t.report.col.assigned}</th>
+                </>
+              ) : (
+                <th className={head}>{average ? t.report.col.average : t.report.col.budgeted}</th>
+              )}
               <th className={head}>{t.report.col.spent}</th>
               <th className={head}>{t.report.col.left}</th>
               <th className={cn(head, 'w-[22%] text-left')}>{t.report.col.progress}</th>
@@ -897,9 +931,14 @@ function BudgetTable({
                   >
                     {g.name}
                   </th>
-                  <td className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs text-muted-foreground">
-                    {fmt.money(g.reference)}
-                  </td>
+                  {(envelope ? [g.carriedIn, g.assigned] : [g.reference]).map((value, i) => (
+                    <td
+                      key={i}
+                      className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs text-muted-foreground"
+                    >
+                      {fmt.money(value)}
+                    </td>
+                  ))}
                   <td className="tnum whitespace-nowrap px-3 pb-1.5 pt-3 text-right font-mono text-xs font-medium">
                     {fmt.money(g.spent)}
                   </td>
@@ -922,10 +961,20 @@ function BudgetTable({
                         {c.name}
                         {c.isNew && <NewBadge />}
                       </span>
+                      {envelope && c.moved !== 0 && (
+                        <span className="tnum text-xs text-muted-foreground">
+                          {t.report.envelope.moved(signed(c.moved, fmt.money))}
+                        </span>
+                      )}
                     </td>
-                    <td className="tnum whitespace-nowrap px-3 py-2 text-right font-mono text-muted-foreground">
-                      {fmt.money(c.reference)}
-                    </td>
+                    {(envelope ? [c.carriedIn, c.assigned] : [c.reference]).map((value, i) => (
+                      <td
+                        key={i}
+                        className="tnum whitespace-nowrap px-3 py-2 text-right font-mono text-muted-foreground"
+                      >
+                        {fmt.money(value)}
+                      </td>
+                    ))}
                     <td className="tnum whitespace-nowrap px-3 py-2 text-right font-mono font-medium">
                       {fmt.money(c.spent)}
                     </td>
@@ -962,7 +1011,7 @@ function BudgetTable({
                   <div>{t.report.uncategorised}</div>
                   <div className="text-xs text-muted-foreground">{t.report.uncategorisedNote}</div>
                 </td>
-                <td />
+                <td colSpan={envelope ? 2 : 1} />
                 <td className="tnum whitespace-nowrap px-3 py-2 text-right font-mono">
                   {fmt.cents(report.uncategorised.amount)}
                 </td>
@@ -977,6 +1026,11 @@ function BudgetTable({
             )}
             <tr className="border-t bg-muted/50 font-semibold">
               <td className="px-3 py-2.5">{t.report.total}</td>
+              {envelope && (
+                <td className="tnum whitespace-nowrap px-3 py-2.5 text-right font-mono">
+                  {fmt.money(envelope.carriedIn)}
+                </td>
+              )}
               <td className="tnum whitespace-nowrap px-3 py-2.5 text-right font-mono">
                 {fmt.money(report.headline.reference)}
               </td>
@@ -984,7 +1038,11 @@ function BudgetTable({
                 {fmt.money(report.headline.current.spending)}
               </td>
               <td className="tnum whitespace-nowrap px-3 py-2.5 text-right font-mono">
-                {fmt.money(report.headline.reference - report.headline.current.spending)}
+                {fmt.money(
+                  envelope
+                    ? envelope.available
+                    : report.headline.reference - report.headline.current.spending,
+                )}
               </td>
               <td className="px-3 py-2.5">
                 <BudgetMeter
@@ -998,6 +1056,82 @@ function BudgetTable({
           </tfoot>
         </table>
       </div>
+    </Card>
+  );
+}
+
+/** "+€80" / "−€30": a change rather than a balance. */
+function signed(cents: number, money: (c: number) => string): string {
+  return `${cents > 0 ? '+' : '−'}${money(Math.abs(cents))}`;
+}
+
+function Moves({ report, fmt }: { report: MonthlyReport; fmt: Format }) {
+  const { t } = useI18n();
+  const label = (end: MoveEnd) =>
+    end.kind === 'to_budget'
+      ? t.report.moves.toBudget
+      : end.kind === 'overbudgeted'
+        ? t.report.moves.overbudgeted
+        : end.id === null
+          ? t.report.moves.unknown(end.name)
+          : (report.categories.find((c) => c.id === end.id)?.name ?? end.name);
+  const net = report.categories
+    .filter((c) => c.moved !== 0)
+    .sort((a, b) => b.moved - a.moved || a.name.localeCompare(b.name));
+
+  return (
+    <Card className="print-block">
+      <CardHeader>
+        <CardTitle>{t.report.sections.moves}</CardTitle>
+        <CardDescription>{t.report.moves.source}</CardDescription>
+      </CardHeader>
+      <CardContent>
+        {report.moves.length === 0 ? (
+          <p className="text-sm text-muted-foreground">{t.report.moves.none}</p>
+        ) : (
+          <div className="grid gap-6 lg:grid-cols-3 print:grid-cols-3">
+            <ul className="divide-y lg:col-span-2 print:col-span-2">
+              {report.moves.map((move, i) => (
+                <li key={i} className="flex items-center gap-3 py-2 text-sm">
+                  <span className="w-24 shrink-0 truncate text-xs text-muted-foreground">
+                    {move.madeOn ?? '—'}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate">
+                    {label(move.from)}
+                    <span className="px-1.5 text-muted-foreground">→</span>
+                    {label(move.to)}
+                  </span>
+                  <span className="tnum shrink-0 font-mono font-medium">
+                    {fmt.money(move.amount)}
+                  </span>
+                </li>
+              ))}
+            </ul>
+            {net.length > 0 && (
+              <div>
+                <h3 className="mb-1.5 text-xs font-medium text-muted-foreground">
+                  {t.report.moves.net}
+                </h3>
+                <ul className="space-y-1 text-sm">
+                  {net.map((c) => (
+                    <li key={c.id} className="flex justify-between gap-3">
+                      <span className="truncate">{c.name}</span>
+                      <span
+                        className={cn(
+                          'tnum font-mono',
+                          c.moved < 0 ? 'text-muted-foreground' : 'font-medium',
+                        )}
+                      >
+                        {signed(c.moved, fmt.money)}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </div>
+        )}
+      </CardContent>
     </Card>
   );
 }

@@ -181,6 +181,15 @@ export function seedDemoHousehold(actual: FakeActual, today: Date): void {
     const into = `demo-save-${month}-in`;
     add(26, -60000, 'Investimentos', null, { id: out, transferId: into });
     add(26, 60000, 'Conta conjunta', null, { account: savings.id, id: into, transferId: out });
+
+    // This month's envelopes get moved around, the way Actual records it:
+    // the electronics purchase is covered from Leisure, and Groceries is
+    // topped up from what was left to budget.
+    if (back === 0) {
+      const name = new Date(y, m - 1, 1).toLocaleString('en-US', { month: 'long' });
+      actual.transferBudget(month, 'c-leisure', 'c-shopping', 8000, `${name} 07`);
+      actual.transferBudget(month, 'to-budget', 'c-groceries', 5000, `${name} 09`);
+    }
   }
 }
 

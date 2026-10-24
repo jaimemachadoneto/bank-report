@@ -347,6 +347,11 @@ export class ActualGateway implements ActualPort {
     return this.run(async (api) => toBudgetMonth(await api.getBudgetMonth(month)));
   }
 
+  async getBudgetNote(month: string): Promise<string | null> {
+    // Actual keys a month's budget note as `budget-YYYY-MM`.
+    return this.run(async (api) => (await api.getNote(`budget-${month}`))?.note ?? null);
+  }
+
   async getLedger(start: string, end: string): Promise<readonly LedgerTransaction[]> {
     return this.run(async (api) => {
       const { data } = (await api.aqlQuery(

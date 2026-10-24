@@ -430,6 +430,7 @@ export const pt: Messages = {
       totals: 'Receitas e despesas',
       insights: 'O que se destaca',
       budget: 'Orçamento vs real',
+      moves: 'Movimentos entre envelopes',
       whereItWent: 'Para onde foi',
       pace: 'Ritmo de gasto',
       trend: 'Últimos 12 meses',
@@ -483,6 +484,25 @@ export const pt: Messages = {
     groupFiguresAverage: (spent: string, reference: string) => `${spent} de ${reference} de média`,
     discrepancy: (names: string) =>
       `Estas categorias somam de forma diferente aqui e no Actual, por isso os valores seguem o Actual: ${names}. É um erro, avisem-nos.`,
+    envelope: {
+      toBudget: 'Por orçamentar',
+      assigned: 'Atribuído este mês',
+      carriedIn: 'Transitado do mês anterior',
+      available: 'Resta nos envelopes',
+      overspent: (n: number) =>
+        n === 1 ? '1 envelope está negativo' : `${n} envelopes estão negativos`,
+      carried: (amount: string) => `${amount} transitados`,
+      moved: (amount: string) => `${amount} movidos`,
+    },
+    moves: {
+      toBudget: 'Por orçamentar',
+      overbudgeted: 'Orçamento a mais',
+      unknown: (name: string) => `${name} (já não é uma categoria)`,
+      none: 'Este mês não se moveu dinheiro entre envelopes.',
+      source:
+        'Lido das linhas que o Actual acrescenta à nota do orçamento do mês quando se usa Transferir ou Cobrir excesso. Escrever outro valor numa categoria não deixa essa linha.',
+      net: 'Saldo por categoria',
+    },
     uncategorisedNote: 'Não conta como rendimento nem despesa até ter categoria',
     other: 'Outros',
     total: 'Total',
@@ -538,6 +558,8 @@ export const pt: Messages = {
     col: {
       category: 'Categoria',
       budgeted: 'Orçamentado',
+      carriedIn: 'Transitado',
+      assigned: 'Atribuído',
       average: 'Média',
       spent: 'Gasto',
       left: 'Falta',

@@ -432,6 +432,7 @@ export const es: Messages = {
       totals: 'Ingresos y gastos',
       insights: 'Lo más destacado',
       budget: 'Presupuesto vs real',
+      moves: 'Movimientos entre sobres',
       whereItWent: 'En qué se fue',
       pace: 'Ritmo de gasto',
       trend: 'Últimos 12 meses',
@@ -485,6 +486,25 @@ export const es: Messages = {
     groupFiguresAverage: (spent: string, reference: string) => `${spent} de ${reference} de media`,
     discrepancy: (names: string) =>
       `Estas categorías suman distinto aquí que en Actual, así que sus cifras siguen a Actual: ${names}. Es un error, avísanos.`,
+    envelope: {
+      toBudget: 'Por presupuestar',
+      assigned: 'Asignado este mes',
+      carriedIn: 'Arrastrado del mes anterior',
+      available: 'Queda en los sobres',
+      overspent: (n: number) =>
+        n === 1 ? '1 sobre está en negativo' : `${n} sobres están en negativo`,
+      carried: (amount: string) => `${amount} arrastrados`,
+      moved: (amount: string) => `${amount} movidos`,
+    },
+    moves: {
+      toBudget: 'Por presupuestar',
+      overbudgeted: 'Sobrepresupuestado',
+      unknown: (name: string) => `${name} (ya no es una categoría)`,
+      none: 'Este mes no se ha movido dinero entre sobres.',
+      source:
+        'Sacado de las líneas que Actual añade a la nota del presupuesto del mes al usar Transferir o Cubrir gasto excesivo. Escribir otro importe en una categoría no deja esa línea.',
+      net: 'Neto por categoría',
+    },
     uncategorisedNote: 'No cuenta como ingreso ni gasto hasta que tenga categoría',
     other: 'Otros',
     total: 'Total',
@@ -542,6 +562,8 @@ export const es: Messages = {
     col: {
       category: 'Categoría',
       budgeted: 'Presupuestado',
+      carriedIn: 'Arrastrado',
+      assigned: 'Asignado',
       average: 'Media',
       spent: 'Gastado',
       left: 'Queda',
