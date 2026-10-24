@@ -6,7 +6,7 @@
   "engines": {
     "node": ">=22"
   },
-  "packageManager": "pnpm@11.21.0",
+  "packageManager": "pnpm@12.9.0",
   "scripts": {
     "format": "prettier --write . && eslint . --fix",
     "lint": "prettier --check . && eslint . && pnpm -r typecheck && pnpm check:no-pii",
