@@ -1,10 +1,10 @@
 { pkgs, ... }:
 {
-  # Vendored from baseProject by `base link bank-report --lang node --vendor`,
-  # so this repo builds its own shell without the surrounding workspace.
-  # Refresh with that same command; do not hand-edit devenv/.
+  # The shared stacks come from the devbase input in devenv.yaml.
+  # This repo builds its own shell without the surrounding workspace.
+  # `base link bank-report` regenerates devenv.stacks.nix.
   imports = [
-    ./devenv/lang/node.nix
+    ./devenv.stacks.nix
   ];
 
   name = "bank-report";
