@@ -7,7 +7,7 @@ import type {
 } from '@bank-report/shared';
 import type { ActualPort, ImportOptions, ImportTransaction } from '../actual/port.js';
 import type { AttemptedRow, PushCandidate, Repository } from '../db/repository.js';
-import { SILENT_LOGGER, type Logger } from '../observability/logging.js';
+import { SILENT_LOGGER, errorMessage, type Logger } from '../observability/logging.js';
 import { TransferService } from './transfers.js';
 
 export interface PushConfig {
@@ -209,12 +209,12 @@ export class PushService {
         } catch (error) {
           // The write may or may not have landed. 'failed' is the safe guess and
           // reconcilePushRun replaces the guess with what Actual actually holds.
-          this.repo.finishPushBatch(batchId, 'failed', { error: String(error) });
+          this.repo.finishPushBatch(batchId, 'failed', { error: errorMessage(error) });
           this.repo.setPushState(ids, 'failed');
           failed += batch.length;
-          errors.push(String(error));
+          errors.push(errorMessage(error));
           this.log.error(
-            { runId, batchId, rows: ids.length, error: String(error) },
+            { runId, batchId, rows: ids.length, error: errorMessage(error) },
             'push batch threw: stopping the run',
           );
           break; // Stop rather than hammer a server that just refused us.
@@ -228,9 +228,9 @@ export class PushService {
           // correct and un-synced, so it is retried, never re-sent.
           await this.actual.sync();
         } catch (error) {
-          errors.push(`sync failed: ${String(error)}`);
+          errors.push(`sync failed: ${errorMessage(error)}`);
           this.log.error(
-            { runId, added, merged, error: String(error) },
+            { runId, added, merged, error: errorMessage(error) },
             'wrote to the local budget but the sync to the server failed',
           );
         }
@@ -245,8 +245,8 @@ export class PushService {
         linkedTransfers = result.linked;
         linkErrors.push(...result.errors);
       } catch (error) {
-        linkErrors.push(`transfer linking failed: ${String(error)}`);
-        this.log.error({ fileId, runId, error: String(error) }, 'transfer linking threw');
+        linkErrors.push(`transfer linking failed: ${errorMessage(error)}`);
+        this.log.error({ fileId, runId, error: errorMessage(error) }, 'transfer linking threw');
       }
     } finally {
       this.repo.releasePushLease(fileId);

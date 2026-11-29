@@ -138,3 +138,38 @@ describe('correlated', () => {
     expect(seen[0]).toMatch(/^boot_[0-9a-f]{12}$/);
   });
 });
+
+describe('an upload that throws', () => {
+  // @actual-app/api throws plain objects, not Errors; String() made them "[object Object]".
+  it('reports the message of a thrown plain object', async () => {
+    const db = new BetterSqlite3(':memory:');
+    db.pragma('foreign_keys = ON');
+    migrate(db);
+    const repo = new Repository(db);
+    const actual = new FakeActual();
+    const pipeline = new Pipeline(repo, actual, {
+      matcher: DEFAULT_MATCHER_CONFIG,
+      detection: DEFAULT_DETECTION_CONFIG,
+    });
+    pipeline.ingest = () => Promise.reject({ type: 'APIError', message: 'No budget file is open' });
+    const app = buildApp({
+      config: loadConfig({ NODE_ENV: 'test', LOG_LEVEL: 'fatal' } as NodeJS.ProcessEnv),
+      repo,
+      actual,
+      pipeline,
+      push: new PushService(repo, actual),
+      backups: testBackups(db),
+    });
+    const boundary = '----uploadtest';
+    const response = await app.inject({
+      method: 'POST',
+      url: '/api/files',
+      headers: { 'content-type': `multipart/form-data; boundary=${boundary}` },
+      payload:
+        `--${boundary}\r\nContent-Disposition: form-data; name="file"; filename="a.xls"\r\n` +
+        `Content-Type: application/octet-stream\r\n\r\nx\r\n--${boundary}--\r\n`,
+    });
+
+    expect(response.json().uploaded[0].error).toBe('No budget file is open');
+  });
+});
