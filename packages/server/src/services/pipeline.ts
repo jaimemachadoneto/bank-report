@@ -63,6 +63,16 @@ export class Pipeline {
     sourceRef?: string | null;
   }): Promise<IngestResult> {
     const existing = this.repo.findFileByHash(input.contentHash);
+    // A completed ingest always moves a file past 'parsed', so a file still
+    // there stopped half way, for example when Actual was not reachable.
+    if (existing?.status === 'parsed') {
+      this.log.info(
+        { fileId: existing.id, filename: input.filename },
+        're-upload of a file whose ingest did not finish: retrying',
+      );
+      const status = await this.parseAndResolve(existing.id, input.bytes);
+      return { fileId: existing.id, duplicate: false, status };
+    }
     if (existing) {
       this.log.info(
         { fileId: existing.id, filename: input.filename, status: existing.status },
