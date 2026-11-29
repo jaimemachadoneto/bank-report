@@ -43,7 +43,9 @@ jobs:
       # the first CI run caught what every local run had missed.
       - run: pnpm build
       - run: pnpm lint
-      - run: pnpm test
+      # vitest starts a worker for each CPU of the node, not of the pod. On the
+      # home runner that went past the memory limit and killed the pod (137).
+      - run: pnpm test --maxWorkers=2
 
   image:
     name: Build and push
