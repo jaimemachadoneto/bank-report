@@ -87,6 +87,13 @@ Milestones **M0–M4 are done**.
 - `actual/gateway.ts` implements the same port against `@actual-app/api` behind
   a serializing mutex, because that API is a process-global singleton built for
   one-shot scripts.
+- Keep `@actual-app/api` at the version of the Actual server in home-ops. A
+  newer server migrates the budget, and an older client then fails with
+  `out-of-sync-migrations` and "No budget file is open" (2026-11-29: server
+  26.11.0, client 26.9.0). Raise the client when Renovate raises the server.
+- A file that stops after the parse, for example because Actual is not
+  reachable, stays in `parsed`. Upload the same file again to run the ingest
+  again. A file in any other status is a duplicate and does not change.
 
 **M8 is half done.** The operability half has landed — see below. What is left
 is the UI polish (reduced-motion pass, mobile sheets, error toasts) and blob
