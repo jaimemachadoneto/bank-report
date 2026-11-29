@@ -17,9 +17,11 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
+  # GitHub-hosted runners are blocked by billing, so both jobs run on the home
+  # runner set, which has the Docker daemon that the image build needs.
   verify:
     name: Verify
-    runs-on: ubuntu-latest
+    runs-on: arc-jmn-docker
     steps:
       - uses: actions/checkout@v4
 
@@ -44,7 +46,7 @@ jobs:
 
   image:
     name: Build and push
-    runs-on: ubuntu-latest
+    runs-on: arc-jmn-docker
     # Never publish an image whose tests did not pass.
     needs: verify
     if: github.event_name != 'pull_request'
