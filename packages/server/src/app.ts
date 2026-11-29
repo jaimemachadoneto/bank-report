@@ -33,6 +33,7 @@ import { authEnabled, type Config } from './config.js';
 import type { Repository } from './db/repository.js';
 import {
   acceptedCorrelationId,
+  errorMessage,
   newCorrelationId,
   runWithCorrelationId,
 } from './observability/logging.js';
@@ -247,7 +248,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           error: null,
         });
       } catch (error) {
-        req.log.error({ filename, error: String(error) }, 'ingesting an uploaded file threw');
+        req.log.error({ filename, error: errorMessage(error) }, 'ingesting an uploaded file threw');
         results.push({
           filename,
           fileId: null,
@@ -256,7 +257,7 @@ export function buildApp(deps: AppDeps): FastifyInstance {
           rowCount: 0,
           previousFilename: null,
           previousUploadedAt: null,
-          error: error instanceof Error ? error.message : String(error),
+          error: errorMessage(error),
         });
       }
     }

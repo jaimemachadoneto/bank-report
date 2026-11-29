@@ -11,6 +11,7 @@ import { DEFAULT_TRANSFER_CONFIG } from './domain/transfers.js';
 import {
   bootstrapLogger,
   correlated,
+  errorMessage,
   newCorrelationId,
   runWithCorrelationId,
   type Logger,
@@ -142,7 +143,7 @@ void runWithCorrelationId(newCorrelationId('boot'), () => {
     if (settled.length > 0)
       log.info({ settled }, 'recomputed file statuses after retiring superseded rows');
   } catch (error: unknown) {
-    log.error({ error: String(error) }, 'settling superseded rows failed');
+    log.error({ error: errorMessage(error) }, 'settling superseded rows failed');
   }
 
   return push
@@ -150,7 +151,7 @@ void runWithCorrelationId(newCorrelationId('boot'), () => {
     .then((recovered) => {
       if (recovered.length > 0) log.warn({ recovered }, 'reconciled interrupted pushes');
     })
-    .catch((error: unknown) => log.error({ error: String(error) }, 'push recovery failed'));
+    .catch((error: unknown) => log.error({ error: errorMessage(error) }, 'push recovery failed'));
 });
 
 const shutdown = async (signal: string) => {

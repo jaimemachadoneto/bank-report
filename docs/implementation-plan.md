@@ -1476,7 +1476,7 @@ None of these block starting; each is needed by the milestone shown.
 
    **The service is `actual` in namespace `selfhosted`, not `actual`**, so the in-cluster URL is
    `http://actual.selfhosted.svc.cluster.local:5006`. Externally it is routed by a Gateway API
-   `HTTPRoute` (not an Ingress) to `https://actual.jaimenet.com`, which is what a developer machine
+   `HTTPRoute` (not an Ingress) to `https://actual.<domain>`, which is what a developer machine
    outside the cluster uses — `/account/needs-bootstrap` there confirms
    `loginMethod: password`, `bootstrapped: true`, sync-server 26.2.0.
 

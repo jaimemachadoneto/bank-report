@@ -82,3 +82,12 @@ export function acceptedCorrelationId(header: unknown): string | undefined {
   const value = Array.isArray(header) ? header[0] : header;
   return typeof value === 'string' && SAFE_ID.test(value) ? value : undefined;
 }
+
+/** @actual-app/api throws plain objects with a `message`, so String() alone gives "[object Object]". */
+export function errorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (typeof error === 'object' && error !== null && 'message' in error) {
+    return String((error as { message: unknown }).message);
+  }
+  return String(error);
+}
