@@ -17,11 +17,12 @@ env:
   IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  # GitHub-hosted runners are blocked by billing, so both jobs run on the home
-  # runner set, which has the Docker daemon that the image build needs.
+  # GitHub-hosted runners are blocked by billing, so the jobs run on the home
+  # runners. Only the image build needs Docker, so verify runs on arc-jmn and
+  # does not wait for the one runner of arc-jmn-docker.
   verify:
     name: Verify
-    runs-on: arc-jmn-docker
+    runs-on: arc-jmn
     steps:
       - uses: actions/checkout@v4
 
