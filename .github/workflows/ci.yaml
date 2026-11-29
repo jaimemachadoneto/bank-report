@@ -45,7 +45,7 @@ jobs:
       - run: pnpm lint
       # vitest starts a worker for each CPU of the node, not of the pod. On the
       # home runner that went past the memory limit and killed the pod (137).
-      - run: pnpm test --maxWorkers=2
+      - run: pnpm test --poolOptions.forks.maxForks=2 --poolOptions.forks.minForks=1
 
   image:
     name: Build and push
