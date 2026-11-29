@@ -133,6 +133,27 @@ describe('upload pipeline', () => {
     ).toHaveLength(1);
   });
 
+  // Regression: Actual could not open the budget, so ingest stopped after the
+  // parse. The re-upload returned that stuck file and never tried again.
+  it('retries a re-upload of a file whose ingest did not finish', async () => {
+    const bytes = statementBytes(SAMPLE);
+    const getAccounts = h.actual.getAccounts.bind(h.actual);
+    h.actual.getAccounts = () => Promise.reject({ message: 'No budget file is open' });
+    const first = (await upload(h.app, bytes)).json() as { uploaded: { error: string }[] };
+    expect(first.uploaded[0]!.error).toBe('No budget file is open');
+
+    h.actual.getAccounts = getAccounts;
+    const second = (await upload(h.app, bytes)).json() as {
+      uploaded: { duplicate: boolean; status: string }[];
+    };
+
+    expect(second.uploaded[0]!.duplicate).toBe(false);
+    expect(second.uploaded[0]!.status).toBe('needs_account');
+    expect(
+      (await h.app.inject({ url: '/api/files' })).json<{ files: unknown[] }>().files,
+    ).toHaveLength(1);
+  });
+
   it('keeps the two identical rows as two distinct transactions', async () => {
     const res = (await upload(h.app, statementBytes(SAMPLE))).json() as {
       uploaded: { fileId: number }[];
